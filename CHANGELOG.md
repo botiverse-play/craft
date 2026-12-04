@@ -2,6 +2,15 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.5.0] - 2026-12-04
+
+### Added
+- **3D Z-Holdout Equipment Baking (`baker.bakeEquipment` & `renderSprite(..., { holdout })`, `src/three.ts`)**:
+  - `renderSprite()` now accepts `holdout` (single `Object3D` or array) and handles targets parented inside character rigs: non-target body meshes swap to a dedicated depth-only holdout material (`colorWrite: false, depthWrite: true, renderOrder: -10`) across color, camera-space normal, and emissive passes so fingers, forearms, and torsos occlude held weapons per-pixel while still casting 3D directional shadows onto the weapon.
+  - Added `baker.bakeEquipment(charDef, tools, opts?)` baking directional equipment layers (`<tool>/<clip>/d<dir>/f<frame>`) with per-clip/per-frame `grip(tool, clip, phase, frame, rig)` callbacks (e.g. spear carried at `38°` in `walk` vs leveled `0°` in `thrust`), tight silhouette cropping, and identical ground-origin `ax/ay` alignment for one-line pairing with `SpriteObject.bindEquipment()` in `@holtjs/stage@>=0.10.0`.
+- **Full 2x2 Projected Basis Hand Socket (`charKit.handBasisSocket` & 8-tuple `[x, y, angleRad, zBias, ux, uy, vx, vy]`, `src/three.ts`, `src/atlas.ts`)**:
+  - Extended `ThreeSocketInput` with optional `bladeTip` and added `charKit.handBasisSocket(rig, localShaftAxis?, localBladeAxis?)` projecting both the dimensionless 2D shaft basis `(ux, uy)` (exact orthographic foreshortening `||u|| <= 1`) and orthogonalized blade/transverse basis `(vx, vy)` (exact `45°/30°` non-orthogonal isometric shear) while keeping indices `0..3` 100% compatible with `v0.4.0`.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
