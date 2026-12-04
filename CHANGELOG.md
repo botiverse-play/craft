@@ -2,6 +2,15 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.3.0] - 2026-12-04
+
+### Added
+- **`@holtjs/craft/three`** (`10.0 kB` gz — GPU / Headless-WebGL2 Three.js 2:1 Isometric Mesh, Rig & GLB Sprite Atlas Baker; `three` as optional peer dependency, keeping `@holtjs/craft` core 0-dep):
+  - `createThreeBaker(THREE, config?)`: `45°/30°` orthographic rig aligned 1:1 with `@holtjs/stage/projection` (`Camera25D`), invariant sun/fill vector math across multi-height batches, direct `gl.readPixels` extraction (zero 2D `<canvas>` DOM dependency), smooth Euclidean dark ink silhouette outlines (`addSilhouetteOutlineRgba`), **automatic tight alpha silhouette cropping** (`trimRenderedSprite` — ~50–75% atlas area reduction while shifting `ax/ay`, `anchors`, and `emissiveCenter` in exact lockstep), **camera-space GPU normal map pass** (`bakeNormals: true`), and **self-lit emissive glow mask pass** (`bakeEmissive: true` -> `toEmissivePng()` + per-frame `emissiveCenter` & `emissivePower`).
+  - `createThreeKit(THREE)` & `createThreeCharKit(THREE)`: Complete procedural 3D modelling & chibi humanoid rig kit (`box`, `cyl`, `cone`, `ball`, `limb`, `blob`, `sblob` with zero-addon vertex welding, `tube`, `blade`, `frond`, `flame`, `log`, `torus`, `prism`, `span`, `beam`, `bar`, `logBetween`, `frameBox`, `face`, `centre`, `icon`, `cap`, `ring`, `rag`, `spike`, 2-bone leg IK `solveLeg`, `humanoid`, `apply`, `gait`, `handAnchor`, `boot`, and `THREE_CRAFT_PALETTE`), with `at(obj, x, y, z)` preserving pre-baked rotations when `rx/ry/rz` are omitted.
+  - `registerThreeAtlasOnStage(scene, textureKey, atlas, createCanvas)`: One-line registration of color + `_normal` + `_emissive` atlases and named sub-frames onto a `@holtjs/stage` `Scene`.
+  - Added `%` glyph to `@holtjs/craft/inspect` bitmap font and added `examples/three-baker-sheet.mjs` (`pnpm run example:three`).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

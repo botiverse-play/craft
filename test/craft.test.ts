@@ -40,7 +40,17 @@ import {
   renderHdCharacterCell,
   renderHdPropSheet,
 } from '../src/hd3d.ts';
+import * as THREE from 'three';
 import { renderContactSheet } from '../src/inspect.ts';
+import {
+  addSilhouetteOutlineRgba,
+  createThreeBaker,
+  createThreeCharKit,
+  createThreeKit,
+  registerThreeAtlasOnStage,
+  trimRenderedSprite,
+  type ThreeWebGLRendererLike,
+} from '../src/three.ts';
 
 describe('@holtjs/craft/pixel', () => {
   it('derives hue-shifted 4-shade ramps, 16 variants, and compiles ASCII pixel grids', () => {
@@ -253,5 +263,157 @@ describe('@holtjs/craft/hd3d', () => {
     assert.equal(grassHd.tileCount, 16);
     assert.equal(grassHd.width, 48 * 4);
     assert.ok(grassHd.normalRgba && grassHd.normalRgba.length === grassHd.rgba.length);
+  });
+});
+
+describe('@holtjs/craft/three', () => {
+  it('builds Three.js meshes/rigs without rotation-wipe pitfall, trims silhouettes preserving ax/ay & anchors, and bakes normal + emissive atlases', () => {
+    const kit = createThreeKit(THREE);
+    const charKit = createThreeCharKit(THREE);
+
+    // 1. Verify `at(obj, x, y, z)` preserves pre-baked rotations (e.g. `ring` / `torus`) when rx/ry/rz are omitted!
+    const headband = charKit.ring(9, 1.5, 0xd23a2e, { tilt: 0.15 });
+    const expectedRx = headband.rotation.x;
+    kit.at(headband, 0, 2.3, 0);
+    assert.equal(headband.position.y, 2.3);
+    assert.equal(headband.rotation.x, expectedRx);
+
+    // 2. Verify zero-addon `sblob`, `prism`, `flame`, `frond`, `beam`, and `humanoid` + `gait` + `solveLeg`
+    const canopy = kit.sblob(12, kit.C.leaf, { detail: 2, bump: 0.2, seed: 7 });
+    assert.ok(canopy.isMesh);
+    const axeBlade = kit.prism([[-3, 15], [3, 18], [8, 12], [-2, 10]], 5, kit.C.iron);
+    assert.ok(axeBlade.isMesh);
+    const fire = kit.flame(24, 8, kit.C.fireOrange, { bend: 2 });
+    assert.ok(fire.isMesh);
+
+    const { root, rig } = charKit.humanoid({
+      hipY: 15, pelvisY: -1, pelvisR: 7, pelvisH: 4.5, hipW: 4.2,
+      thigh: 6.5, shin: 6, sole: 1.5, legR: 3.5, shinR: 3.2,
+      waist: 2, torsoH: 13, chestR: 8.3, waistR: 6.7, depth: 0.68, belt: 0x2e1f14,
+      shoulderY: 11.3, shoulderW: 8.5, upper: 6.5, fore: 6.5, armR: 3, foreR: 2.6, handR: 3,
+      headY: 19.5,
+      colors: { skin: 0xf0b88a, shirt: 0x45a84f, pants: 0x73502f },
+    });
+    charKit.apply(rig, charKit.gait(0.25, { stride: 6, lift: 2.6, bob: 1.5 }));
+    root.updateMatrixWorld(true);
+    const anchors = charKit.handAnchor(rig);
+    assert.ok(Number.isFinite(anchors.hand.x) && Number.isFinite(anchors.hand.y));
+
+    // 3. Verify `trimRenderedSprite` & `addSilhouetteOutlineRgba` shift `ax/ay`, `anchors`, and `emissiveCenter` in exact lockstep
+    const bigW = 100, bigH = 100;
+    const rawRgba = new Uint8ClampedArray(bigW * bigH * 4);
+    for (let y = 40; y < 60; y++) {
+      for (let x = 35; x < 65; x++) {
+        const i = (y * bigW + x) * 4;
+        rawRgba[i] = 220; rawRgba[i + 1] = 120; rawRgba[i + 2] = 60; rawRgba[i + 3] = 255;
+      }
+    }
+    addSilhouetteOutlineRgba(rawRgba, bigW, bigH, { outlinePx: 2 });
+    const trimmed = trimRenderedSprite(
+      {
+        width: bigW,
+        height: bigH,
+        w: bigW,
+        h: bigH,
+        ax: [50, 58],
+        anchors: { hand: [62, 48] },
+        rgba: rawRgba,
+        emissiveCenter: [50, 45],
+        emissivePower: 0.9,
+        untrimmedSize: [bigW, bigH],
+        trimOffset: [0, 0],
+      },
+      1,
+    );
+    assert.ok(trimmed.w < 42 && trimmed.h < 32, `expected tight crop, got ${trimmed.w}x${trimmed.h}`);
+    assert.equal(trimmed.ax[0] + trimmed.trimOffset[0], 50);
+    assert.equal(trimmed.ax[1] + trimmed.trimOffset[1], 58);
+    assert.equal(trimmed.anchors!.hand[0] + trimmed.trimOffset[0], 62);
+    assert.equal(trimmed.emissiveCenter![1] + trimmed.trimOffset[1], 45);
+
+    // 4. Verify `createThreeBaker` end-to-end with headless mock `WebGLRenderer` (color + normal + emissive passes + Stage registration)
+    let curW = 64, curH = 64;
+    let renderPass = 0;
+    const mockRenderer: ThreeWebGLRendererLike = {
+      shadowMap: { enabled: true, type: null },
+      outputColorSpace: null,
+      setPixelRatio() {},
+      setClearColor() {},
+      setSize(w, h) { curW = w; curH = h; },
+      render() { renderPass++; },
+      getContext() {
+        return {
+          RGBA: 0x1908,
+          UNSIGNED_BYTE: 0x1401,
+          getContextAttributes: () => ({ premultipliedAlpha: false }),
+          readPixels(_x, _y, w, h, _fmt, _type, pixels) {
+            // Draw a centered diamond/disc silhouette (simulating color, normal, and emissive passes)
+            const cx = w * 0.5, cy = h * 0.5, rad = Math.min(w, h) * 0.22;
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < w; x++) {
+                if (Math.hypot(x - cx, y - cy) <= rad) {
+                  const i = (y * w + x) * 4;
+                  pixels[i] = 250;
+                  pixels[i + 1] = 160;
+                  pixels[i + 2] = 210;
+                  pixels[i + 3] = 255;
+                }
+              }
+            }
+          },
+        };
+      },
+      dispose() {},
+    };
+
+    const baker = createThreeBaker(THREE, {
+      renderer: mockRenderer,
+      bakeNormals: true,
+      bakeEmissive: true,
+      trim: true,
+    });
+    const res = baker.bakeGroups({
+      struct: [{ name: 'struct/campfire#0', build: () => kit.group(kit.log(3, 16), kit.flame(20, 7, kit.C.fireOrange)) }],
+      chars: [{
+        name: 'chars/survivor',
+        dirs: 4,
+        clips: { idle: { frames: 2 } },
+        build: () => ({ root, rig, anchors: charKit.handAnchor }),
+        pose: (r, _clip, phase) => charKit.apply(r, charKit.gait(phase, { stride: 4, lift: 2 })),
+      }],
+    });
+    assert.equal(res.items.length, 1 + 4 * 2);
+    assert.ok(res.atlas.trimSavedRatio > 0.3, `expected >30% area saved by tight silhouette crop, got ${res.atlas.trimSavedRatio}`);
+    assert.ok(res.atlas.toPng()[0] === 137);
+    assert.ok(res.atlas.toNormalPng()![0] === 137);
+    assert.ok(res.atlas.toEmissivePng()![0] === 137);
+    assert.ok(res.atlas.json.frames['chars/survivor/idle/d0/f0'].anchors?.hand);
+    assert.ok(res.atlas.json.frames['struct/campfire#0'].emissiveCenter);
+
+    const addedTextures: string[] = [];
+    registerThreeAtlasOnStage(
+      {
+        textures: {
+          exists: () => false,
+          addCanvas: (key) => {
+            addedTextures.push(key);
+            return { add() {} };
+          },
+        },
+      },
+      'nightfall_atlas',
+      res.atlas,
+      (w, h) => ({
+        width: w,
+        height: h,
+        getContext: () => ({
+          createImageData: (iw, ih) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
+          putImageData() {},
+        }),
+      }),
+    );
+    assert.deepEqual(addedTextures, ['nightfall_atlas', 'nightfall_atlas_normal', 'nightfall_atlas_emissive']);
+    baker.dispose();
+    assert.ok(renderPass >= 27);
   });
 });

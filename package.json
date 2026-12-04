@@ -1,9 +1,9 @@
 {
   "name": "@holtjs/craft",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "packageManager": "pnpm@10.34.9",
-  "description": "Zero-dependency smooth 2:1 isometric HD 3D sprite baker (3x3 SSAA + dark ink outlines), procedural pixel-art, analytical 3D-to-2D socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and AI visual contact-sheet inspector for @holtjs/stage.",
+  "description": "Zero-dependency smooth 2:1 isometric HD 3D sprite baker (CPU /hd3d + GPU Three.js /three with tight silhouette crop, normal & emissive maps), procedural pixel-art, 9-socket rig baker, Dual-Grid/Blob autotiler, atlas packer, and AI visual contact-sheet inspector for @holtjs/stage.",
   "license": "Apache-2.0",
   "author": "Botiverse, Inc.",
   "homepage": "https://holt.js.org",
@@ -19,6 +19,7 @@
     "craft",
     "isometric",
     "pre-rendered-3d",
+    "threejs",
     "pixel-art",
     "procedural-generation",
     "spritesheet",
@@ -42,11 +43,20 @@
   "exports": {
     ".": "./src/index.ts",
     "./hd3d": "./src/hd3d.ts",
+    "./three": "./src/three.ts",
     "./pixel": "./src/pixel.ts",
     "./rig3d": "./src/rig3d.ts",
     "./tilemap": "./src/tilemap.ts",
     "./atlas": "./src/atlas.ts",
     "./inspect": "./src/inspect.ts"
+  },
+  "peerDependencies": {
+    "three": ">=0.160.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
   },
   "files": [
     "src",
@@ -63,10 +73,12 @@
     "build": "node scripts/pack.mjs",
     "pack": "node scripts/pack.mjs",
     "size": "node scripts/size.mjs",
+    "example:three": "node examples/three-baker-sheet.mjs",
     "example:krafteers": "node examples/krafteers-hd-sheet.mjs",
     "example:graveyard": "node examples/graveyard-sheet.mjs"
   },
   "devDependencies": {
+    "three": "^0.187.0",
     "tsdown": "0.23.7",
     "typescript": "7.0.2"
   }
