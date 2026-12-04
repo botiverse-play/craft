@@ -1,16 +1,18 @@
 # Holt Craft (`@holtjs/craft`)
 
-> Zero-dependency procedural pixel-art, analytical 3D->2D character/prop/socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and 4x AI visual contact-sheet inspector in pure zero-DOM TypeScript.
+> Zero-dependency smooth 2:1 isometric HD 3D sprite baker (3x3 SSAA + dark ink outlines + true 3D normal maps), procedural pixel-art engine, analytical 3D->2D socket baker, Dual-Grid/Blob tileset generator, atlas packer, and AI visual contact-sheet inspector in pure zero-DOM TypeScript.
 
 ## Subpaths
-- `@holtjs/craft`: Full barrel (`Craft` namespace + all subpaths).
-- `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS `encodePngRgba`.
-- `@holtjs/craft/rig3d`: Analytical 3D->2D character/humanoid/monster/prop baker (`bakeDirectionalCharacterSheet`, `renderDecorPropSheet`, `projectAllSockets2D`, `GRAVEYARD_PRESETS`).
-- `@holtjs/craft/tilemap`: Textured 16-tile Dual-Grid (`bakePixelDualGridSheet`), 47-tile Blob (`bakePixelBlob47Sheet`), 3x3 Sobel `bakeNormalMapRgba`.
+- `@holtjs/craft`: Full barrel (`Craft` namespace + all 7 subpaths).
+- `@holtjs/craft/hd3d`: Smooth 2:1 isometric (`45°/30°`) 3x3 SSAA pre-rendered 3D character, prop & painted Dual-Grid terrain baker (`renderHdCharacterCell`, `bakeHdCharacterSheet`, `renderHdPropSheet`, `bakeHdDualGridSheet`, `KRAFTEERS_PRESETS`).
+- `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS compressed `encodePngRgba`.
+- `@holtjs/craft/rig3d`: Crisp pixel 3D->2D character/humanoid/monster/prop & 9-socket baker (`bakeDirectionalCharacterSheet`, `renderDecorPropSheet`, `projectAllSockets2D`, `GRAVEYARD_PRESETS`).
+- `@holtjs/craft/tilemap`: Textured pixel 16-tile Dual-Grid (`bakePixelDualGridSheet`), 47-tile Blob (`bakePixelBlob47Sheet`), 3x3 Sobel `bakeNormalMapRgba`.
 - `@holtjs/craft/atlas`: Shelf sprite & normal-map atlas packer (`packSpriteAtlas`, `registerAtlasOnStage`).
-- `@holtjs/craft/inspect`: 4x nearest-neighbor visual QA contact sheet (`renderContactSheet`).
+- `@holtjs/craft/inspect`: Native `1x` HD or `4x` pixel visual QA contact sheet (`renderContactSheet`).
 
 ## Links
+- [Official Docs](https://holt.js.org/craft/)
 - [README](https://github.com/botiverse-play/craft/blob/main/README.md)
 - [Craft Agent Skill](https://github.com/botiverse-play/craft/blob/main/skills/craft/SKILL.md)
 - [Subpath API Reference](https://github.com/botiverse-play/craft/blob/main/skills/craft/references/subpaths.md)

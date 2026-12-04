@@ -1,9 +1,9 @@
 {
   "name": "@holtjs/craft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@10.34.9",
-  "description": "Zero-dependency procedural pixel-art, analytical 3D-to-2D sprite/socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and 4x AI visual contact-sheet inspector for @holtjs/stage.",
+  "description": "Zero-dependency smooth 2:1 isometric HD 3D sprite baker (3x3 SSAA + dark ink outlines), procedural pixel-art, analytical 3D-to-2D socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and AI visual contact-sheet inspector for @holtjs/stage.",
   "license": "Apache-2.0",
   "author": "Botiverse, Inc.",
   "homepage": "https://holt.js.org",
@@ -17,6 +17,8 @@
   "keywords": [
     "holt",
     "craft",
+    "isometric",
+    "pre-rendered-3d",
     "pixel-art",
     "procedural-generation",
     "spritesheet",
@@ -39,6 +41,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./hd3d": "./src/hd3d.ts",
     "./pixel": "./src/pixel.ts",
     "./rig3d": "./src/rig3d.ts",
     "./tilemap": "./src/tilemap.ts",
@@ -60,6 +63,7 @@
     "build": "node scripts/pack.mjs",
     "pack": "node scripts/pack.mjs",
     "size": "node scripts/size.mjs",
+    "example:krafteers": "node examples/krafteers-hd-sheet.mjs",
     "example:graveyard": "node examples/graveyard-sheet.mjs"
   },
   "devDependencies": {

@@ -116,7 +116,7 @@ function pushPrim(
 
   const frameW = proj?.width ?? cellSize;
   const frameH = proj?.height ?? cellSize;
-  const groundY = proj?.groundY ?? RIG_CAMERA_GROUND_Y;
+  const groundY = proj?.groundY ?? (cellSize > 64 ? cellSize * 0.78 : RIG_CAMERA_GROUND_Y);
   const cosE = proj?.cosE ?? RIG_COS_E;
   const sinE = proj?.sinE ?? RIG_SIN_E;
 
