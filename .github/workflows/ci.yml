@@ -28,7 +28,9 @@ jobs:
         run: pnpm run test
       - name: Pack @holtjs/craft
         run: pnpm run pack
-      - name: Run Graveyard Keeper asset showcase smoke
+      - name: Run Krafteers smooth 2:1 isometric HD 3D showcase smoke
+        run: pnpm run example:krafteers
+      - name: Run Graveyard Keeper pixel asset showcase smoke
         run: pnpm run example:graveyard
       - name: Verify tarball contents
         run: (cd .pack && npm pack --dry-run)

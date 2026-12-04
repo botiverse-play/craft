@@ -1,4 +1,5 @@
-// Top-level barrel for `@holtjs/craft` (procedural pixel art, analytical 3D->2D rig baker, autotiles, atlas & 4x inspector).
+// Top-level barrel for `@holtjs/craft` (smooth 2:1 isometric HD 3D baker, procedural pixel art, analytical 3D->2D rig baker, autotiles, atlas & inspector).
+export * from './hd3d.ts';
 export * from './pixel.ts';
 export {
   RIG_BODY_KEYS,
@@ -108,6 +109,7 @@ export * from './tilemap.ts';
 export * from './atlas.ts';
 export * from './inspect.ts';
 
+import * as Hd3dNs from './hd3d.ts';
 import * as PixelNs from './pixel.ts';
 import * as Rig3dNs from './rig3d.ts';
 import * as TilemapNs from './tilemap.ts';
@@ -115,6 +117,7 @@ import * as AtlasNs from './atlas.ts';
 import * as InspectNs from './inspect.ts';
 
 export const Craft = {
+  ...Hd3dNs,
   ...Rig3dNs,
   ...PixelNs,
   ...TilemapNs,

@@ -33,6 +33,13 @@ import {
   computeDualGridMask,
 } from '../src/tilemap.ts';
 import { packSpriteAtlas, registerAtlasOnStage } from '../src/atlas.ts';
+import {
+  KRAFTEERS_PRESETS,
+  bakeHdCharacterSheet,
+  bakeHdDualGridSheet,
+  renderHdCharacterCell,
+  renderHdPropSheet,
+} from '../src/hd3d.ts';
 import { renderContactSheet } from '../src/inspect.ts';
 
 describe('@holtjs/craft/pixel', () => {
@@ -195,5 +202,56 @@ describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
       { scale: 4, title: 'CRAFT QA' },
     );
     assert.ok(sheet.width > 384 && sheet.png[0] === 137);
+  });
+});
+
+describe('@holtjs/craft/hd3d', () => {
+  it('bakes smooth 2:1 isometric 3x3 SSAA HD characters, defense turrets, and seamless painted Dual-Grid terrain', () => {
+    const cell = renderHdCharacterCell(KRAFTEERS_PRESETS.explorerBody, 'walk', 0, Math.PI * 0.25, {
+      cellSize: 80,
+      ss: 3,
+      cosmetics: [KRAFTEERS_PRESETS.cosmetics.goldenPickaxe, KRAFTEERS_PRESETS.cosmetics.expeditionTorch],
+    });
+    assert.equal(cell.width, 80);
+    assert.equal(cell.height, 80);
+
+    let fullOpaque = 0;
+    let smoothEdge = 0;
+    for (let i = 3; i < cell.rgba.length; i += 4) {
+      const a = cell.rgba[i];
+      if (a === 255) fullOpaque++;
+      else if (a > 0) smoothEdge++;
+    }
+    assert.ok(fullOpaque > 600, `expected substantial HD character body, got ${fullOpaque} opaque px`);
+    assert.ok(smoothEdge > 150, `expected smooth anti-aliased edge + soft ground AO shadow, got ${smoothEdge} semi-transparent px`);
+
+    const mummySheet = bakeHdCharacterSheet(KRAFTEERS_PRESETS.tombMummyBody, {
+      cellSize: 64,
+      ss: 2,
+      dirs: 4,
+      rows: [{ clip: KRAFTEERS_PRESETS.clips.shamble, name: 'shamble' }],
+      bakeNormals: true,
+    });
+    assert.equal(mummySheet.rowCount, 4);
+    assert.equal(mummySheet.height, 64 * 4);
+    assert.ok(mummySheet.normalRgba && mummySheet.normalRgba.length === mummySheet.rgba.length);
+
+    const ballista = renderHdPropSheet(KRAFTEERS_PRESETS.props.ballistaTurret, {
+      resolutionScale: 2.0,
+      ss: 2,
+    });
+    assert.equal(ballista.dirs, 4);
+    assert.equal(ballista.width, ballista.frameW * 4);
+
+    const grassHd = bakeHdDualGridSheet({
+      id: 'krafteers_grass',
+      tileSize: 48,
+      baseColor: '#22c55e',
+      accentColor: '#86efac',
+      style: 'grass',
+    });
+    assert.equal(grassHd.tileCount, 16);
+    assert.equal(grassHd.width, 48 * 4);
+    assert.ok(grassHd.normalRgba && grassHd.normalRgba.length === grassHd.rgba.length);
   });
 });
