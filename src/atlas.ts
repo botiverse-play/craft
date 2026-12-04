@@ -150,13 +150,46 @@ export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtla
   };
 }
 
+export interface StageFrameMetaInput {
+  readonly ax?: number;
+  readonly ay?: number;
+  readonly pivotX?: number;
+  readonly pivotY?: number;
+  readonly anchors?: Readonly<Record<string, readonly [number, number]>>;
+  readonly emissiveCenter?: readonly [number, number];
+  readonly emissivePower?: number;
+  readonly char?: string;
+  readonly actor?: string;
+  readonly clip?: string;
+  readonly dir?: number | string;
+  readonly frame?: number;
+  readonly frames?: number;
+  readonly loop?: boolean;
+}
+
+export interface StageTextureLike {
+  atlasYaw?: number | null;
+  atlasPitch?: number | null;
+  atlasScale?: number | null;
+  add(
+    name: string | number,
+    sourceIndex: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    meta?: StageFrameMetaInput,
+  ): unknown;
+}
+
 /** Minimal structural interface matching `@holtjs/stage` `Scene` + canvas factory (zero runtime coupling). */
 export interface StageSceneTextureHost {
   readonly textures: {
     exists(key: string): boolean;
-    addCanvas(key: string, canvas: unknown): {
-      add(name: string | number, sourceIndex: number, x: number, y: number, width: number, height: number): unknown;
-    };
+    addCanvas(key: string, canvas: unknown): StageTextureLike | null;
+  };
+  readonly anims?: {
+    createFromAtlas?(textureKey: string, options?: unknown): unknown;
   };
 }
 
@@ -196,8 +229,20 @@ export function registerAtlasOnStage(
   if (!scene.textures.exists(textureKey)) {
     const canvas = writeRgbaToCanvas(atlas, createCanvas);
     const tex = scene.textures.addCanvas(textureKey, canvas);
-    for (const f of Object.values(atlas.frames)) {
-      tex.add(f.key, 0, f.x, f.y, f.w, f.h);
+    if (tex) {
+      for (const f of Object.values(atlas.frames)) {
+        tex.add(f.key, 0, f.x, f.y, f.w, f.h, { pivotX: f.pivotX, pivotY: f.pivotY });
+      }
+    }
+  }
+  const normalKey = `${textureKey}_normal`;
+  if (atlas.normalRgba && !scene.textures.exists(normalKey)) {
+    const nCanvas = writeRgbaToCanvas({ width: atlas.width, height: atlas.height, rgba: atlas.normalRgba }, createCanvas);
+    const nTex = scene.textures.addCanvas(normalKey, nCanvas);
+    if (nTex) {
+      for (const f of Object.values(atlas.frames)) {
+        nTex.add(f.key, 0, f.x, f.y, f.w, f.h, { pivotX: f.pivotX, pivotY: f.pivotY });
+      }
     }
   }
 }
