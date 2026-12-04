@@ -201,11 +201,28 @@ export interface ThreeViewConfig {
   readonly canvas?: unknown;
 }
 
+/** Projected 2D socket: legacy `[x, y]` point or oriented `[x, y, angleRad, zBias]` (`zBias = +1` front of body, `-1` behind body). */
+export type ThreeProjectedAnchor =
+  | readonly [number, number]
+  | readonly [number, number, number, number];
+
+/** 3D socket input: either a point `ThreeVec3Like` (`-> [x, y]`) or an oriented grip socket `{ pos, tip, ref? }` (`-> [x, y, angleRad, zBias]`). */
+export interface ThreeSocketInput {
+  /** World-space socket origin (e.g. `rig.handR.getWorldPosition(...)`). */
+  readonly pos: ThreeVec3Like;
+  /** World-space point along the socket's grip/shaft axis (e.g. `local (0, 0, +10)` transformed by `handR.matrixWorld`). */
+  readonly tip: ThreeVec3Like;
+  /** Optional world-space depth reference (e.g. `rig.hips` center; defaults to `(0, 0, 0)`). */
+  readonly ref?: ThreeVec3Like;
+}
+
+export type ThreeAnchorInput = ThreeVec3Like | ThreeSocketInput;
+
 export interface ThreeRenderSpriteOptions {
   readonly yaw?: number;
   readonly pitch?: number;
   readonly bounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
-  readonly anchors?: Readonly<Record<string, ThreeVec3Like>> | null;
+  readonly anchors?: Readonly<Record<string, ThreeAnchorInput>> | null;
   readonly trim?: boolean;
   readonly bakeNormals?: boolean;
   readonly bakeEmissive?: boolean;
@@ -220,8 +237,8 @@ export interface ThreeRenderedSprite extends PixelSpriteLike {
   readonly h: number;
   /** Projected model ground origin `(0, 0, 0)` in frame pixels `[ax, ay]` (automatically shifted when `trim: true`!). */
   readonly ax: readonly [number, number];
-  /** Named projected 3D sockets (e.g. `hand`) in frame pixels `[x, y]` (automatically shifted when `trim: true`!). */
-  readonly anchors?: Readonly<Record<string, readonly [number, number]>>;
+  /** Named projected 3D sockets (e.g. `hand`) as `[x, y]` or oriented `[x, y, angleRad, zBias]` (automatically shifted when `trim: true`!). */
+  readonly anchors?: Readonly<Record<string, ThreeProjectedAnchor>>;
   readonly rgba: Uint8ClampedArray;
   readonly normalRgba?: Uint8ClampedArray;
   readonly emissiveRgba?: Uint8ClampedArray;
@@ -253,7 +270,7 @@ export interface ThreeCharacterModelDef<TRig = Record<string, unknown>> {
   readonly build: () => {
     readonly root: ThreeObject3DLike;
     readonly rig: TRig;
-    readonly anchors?: (rig: TRig) => Readonly<Record<string, ThreeVec3Like>>;
+    readonly anchors?: (rig: TRig) => Readonly<Record<string, ThreeAnchorInput>>;
   };
   readonly dirs: number;
   readonly motion?: number;
@@ -278,7 +295,7 @@ export interface ThreeAtlasFrame {
   readonly h: number;
   readonly ax: number;
   readonly ay: number;
-  readonly anchors?: Readonly<Record<string, readonly [number, number]>>;
+  readonly anchors?: Readonly<Record<string, ThreeProjectedAnchor>>;
   readonly emissiveCenter?: readonly [number, number];
   readonly emissivePower?: number;
   readonly char?: string;
@@ -426,9 +443,14 @@ export function trimRenderedSprite(sprite: ThreeRenderedSprite, padPx = 1): Thre
   const ch = y1 - y0 + 1;
   if (cw === w && ch === h) return sprite;
 
-  const shiftedAnchors: Record<string, readonly [number, number]> | undefined = sprite.anchors
+  const shiftedAnchors: Record<string, ThreeProjectedAnchor> | undefined = sprite.anchors
     ? Object.fromEntries(
-        Object.entries(sprite.anchors).map(([k, [px, py]]) => [k, [round10(px - x0), round10(py - y0)] as const]),
+        Object.entries(sprite.anchors).map(([k, pt]) => [
+          k,
+          pt.length >= 4
+            ? ([round10(pt[0] - x0), round10(pt[1] - y0), pt[2]!, pt[3]!] as const)
+            : ([round10(pt[0] - x0), round10(pt[1] - y0)] as const),
+        ]),
       )
     : undefined;
 
@@ -726,13 +748,31 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
 
     scene.remove(object);
 
-    const project = (v: ThreeVec3Like): readonly [number, number] => {
+    const round1000 = (n: number): number => Math.round(n * 1000) / 1000;
+    const projectCam = (v: ThreeVec3Like): readonly [number, number, number] => {
       tmpV.copy(v).applyMatrix4(camera.matrixWorldInverse);
-      return [round10((tmpV.x - left) * S), round10((top - tmpV.y) * S)];
+      return [(tmpV.x - left) * S, (top - tmpV.y) * S, tmpV.z];
+    };
+    const originProj = projectCam(new THREE.Vector3(0, 0, 0));
+    const originAx: readonly [number, number] = [round10(originProj[0]), round10(originProj[1])];
+
+    const projectAnchor = (v: ThreeAnchorInput): ThreeProjectedAnchor => {
+      if ('pos' in v && 'tip' in v) {
+        const p0 = projectCam(v.pos);
+        const p1 = projectCam(v.tip);
+        const refZ = v.ref ? projectCam(v.ref)[2] : originProj[2];
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const angleRad = Math.hypot(dx, dy) > 1e-5 ? round1000(Math.atan2(dy, dx)) : -1.571;
+        const zBias = p0[2] >= refZ ? 1 : -1;
+        return [round10(p0[0]), round10(p0[1]), angleRad, zBias] as const;
+      }
+      const p = projectCam(v);
+      return [round10(p[0]), round10(p[1])] as const;
     };
 
-    const anchorsOut: Record<string, readonly [number, number]> | undefined = opts.anchors
-      ? Object.fromEntries(Object.entries(opts.anchors).map(([k, v]) => [k, project(v)]))
+    const anchorsOut: Record<string, ThreeProjectedAnchor> | undefined = opts.anchors
+      ? Object.fromEntries(Object.entries(opts.anchors).map(([k, v]) => [k, projectAnchor(v)]))
       : undefined;
 
     const rawSprite: ThreeRenderedSprite = {
@@ -740,7 +780,7 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
       height: h,
       w,
       h,
-      ax: project(new THREE.Vector3(0, 0, 0)),
+      ax: originAx,
       ...(anchorsOut ? { anchors: anchorsOut } : {}),
       rgba,
       ...(normalRgba ? { normalRgba } : {}),
@@ -1788,6 +1828,24 @@ export function createThreeCharKit(THREE: ThreeNamespace) {
     return { hand: rig.handR.getWorldPosition(new THREE.Vector3()) };
   }
 
+  /**
+   * Oriented 3D->2D hand socket (`[x, y, angleRad, zBias]`): projects `handR`'s grip origin, local tool-shaft axis
+   * (default `[0, 0, 1]` = anatomical thumb/tool shaft axis), and front/back occlusion relative to `hips`!
+   */
+  function handSocket(
+    rig: ThreeHumanoidRig,
+    localAxis: readonly [number, number, number] = [0, 0, 1],
+  ): Record<string, ThreeSocketInput> {
+    rig.handR.updateMatrixWorld(true);
+    rig.hips.updateMatrixWorld(true);
+    const pos = rig.handR.getWorldPosition(new THREE.Vector3());
+    const tip = new THREE.Vector3(localAxis[0] * 10, localAxis[1] * 10, localAxis[2] * 10).applyMatrix4(
+      rig.handR.matrixWorld,
+    );
+    const ref = rig.hips.getWorldPosition(new THREE.Vector3());
+    return { hand: { pos, tip, ref } };
+  }
+
   function boot(d: { w: number; h: number; d: number; z: number; sole: number }, color: number | unknown) {
     return group(at(box(d.w, d.h, d.d, color), 0, -d.sole + d.h / 2, d.z));
   }
@@ -1804,6 +1862,7 @@ export function createThreeCharKit(THREE: ThreeNamespace) {
     apply,
     gait,
     handAnchor,
+    handSocket,
     boot,
   };
 }

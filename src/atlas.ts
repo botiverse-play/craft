@@ -150,12 +150,16 @@ export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtla
   };
 }
 
+export type StageAnchorTuple =
+  | readonly [number, number]
+  | readonly [number, number, number, number];
+
 export interface StageFrameMetaInput {
   readonly ax?: number;
   readonly ay?: number;
   readonly pivotX?: number;
   readonly pivotY?: number;
-  readonly anchors?: Readonly<Record<string, readonly [number, number]>>;
+  readonly anchors?: Readonly<Record<string, StageAnchorTuple>>;
   readonly emissiveCenter?: readonly [number, number];
   readonly emissivePower?: number;
   readonly char?: string;

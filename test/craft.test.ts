@@ -440,8 +440,35 @@ describe('@holtjs/craft/three', () => {
     assert.ok(Math.abs((recordedYaw ?? 0) - Math.PI / 4) < 1e-6);
     assert.equal(addedMeta['chars/survivor/idle/d0/f0'].char, 'chars/survivor');
     assert.equal(addedMeta['chars/survivor/idle/d0/f0'].clip, 'idle');
-    assert.ok(Array.isArray(addedMeta['chars/survivor/idle/d0/f0'].anchors?.hand));
+    assert.equal(addedMeta['chars/survivor/idle/d0/f0'].anchors?.hand.length, 2); // handAnchor stays 2-tuple [x, y]
     assert.ok(Array.isArray(addedMeta['struct/campfire#0'].emissiveCenter));
+
+    // 5. Verify v0.4.0 `charKit.handSocket` projects 4-tuple `[x, y, angleRad, zBias]` (+1 front vs -1 behind hips)
+    const sockRes = baker.bakeGroups({
+      chars: [{
+        name: 'chars/knight',
+        dirs: 4,
+        clips: { chop: { frames: 2, loop: false } },
+        build: () => ({ root, rig, anchors: charKit.handSocket }),
+        pose: (r, _clip, phase) =>
+          charKit.apply(r, {
+            armR: [phase < 0.5 ? -2.0 : -0.3, 0, -0.14],
+            foreR: [-0.4],
+          }),
+      }],
+    });
+    const d1Hand = sockRes.atlas.json.frames['chars/knight/chop/d1/f1'].anchors!.hand;
+    const d3Hand = sockRes.atlas.json.frames['chars/knight/chop/d3/f1'].anchors!.hand;
+    assert.equal(d1Hand.length, 4);
+    assert.equal(d3Hand.length, 4);
+    assert.ok(Number.isFinite(d1Hand[2]) && Number.isFinite(d3Hand[2]));
+    // Across 4 orthogonal 90-deg turns, right hand sits in front of hips in front-facing dirs (+1) and behind hips in back-facing dirs (-1)
+    const zBiases = [0, 1, 2, 3].map((d) => sockRes.atlas.json.frames[`chars/knight/chop/d${d}/f1`].anchors!.hand[3]);
+    assert.ok(zBiases.includes(1) && zBiases.includes(-1), `expected both +1 and -1 zBias across 4 dirs, got ${JSON.stringify(zBiases)}`);
+    // Overhead windup (f0) vs downward chop (f1) produces distinct projected 2D shaft angles
+    const f0Angle = sockRes.atlas.json.frames['chars/knight/chop/d1/f0'].anchors!.hand[2];
+    assert.notEqual(f0Angle, d1Hand[2]);
+
     baker.dispose();
     assert.ok(renderPass >= 27);
   });
