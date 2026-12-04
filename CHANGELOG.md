@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.3.1] - 2026-12-04
+
+### Added
+- **Seamless `@holtjs/stage@>=0.7.0` Frame Pivot, Socket & Auto-Animation Registration (`src/three.ts`, `src/atlas.ts`)**:
+  - `registerThreeAtlasOnStage()` now forwards exact trimmed per-frame pivots (`ax`, `ay`), named sockets (`anchors`), `emissiveCenter` / `emissivePower`, baker clip metadata (`char`, `clip`, `dir`, `frame`, `frames`, `loop`), and `atlasYaw` / `atlasPitch` / `atlasScale` directly onto Stage `Texture` & `Frame` instances, and supports `{ createAnims: true, clips }` to compile all directional animations in one call (remaining 100% backwards-compatible with 6-arg `Texture.add` on older `@holtjs/stage`).
+  - `registerAtlasOnStage()` now forwards `pivotX` / `pivotY` to Stage `Frame`s and automatically registers `${textureKey}_normal` when `atlas.normalRgba` is present.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

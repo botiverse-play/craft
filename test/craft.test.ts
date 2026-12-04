@@ -186,12 +186,16 @@ describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
     assert.ok(atlas.frames.cobble_15);
     assert.ok(atlas.toPng().length > 100);
 
-    let registeredFrames = 0;
+    const registeredByTex: Record<string, number> = {};
     registerAtlasOnStage(
       {
         textures: {
           exists: () => false,
-          addCanvas: () => ({ add: () => { registeredFrames++; } }),
+          addCanvas: (key) => ({
+            add: () => {
+              registeredByTex[key] = (registeredByTex[key] ?? 0) + 1;
+            },
+          }),
         },
       },
       'test_atlas',
@@ -205,7 +209,8 @@ describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
         }),
       }),
     );
-    assert.equal(registeredFrames, 17); // 1 whole + 16 subFrames
+    assert.equal(registeredByTex['test_atlas'], 17); // 1 whole + 16 subFrames
+    assert.equal(registeredByTex['test_atlas_normal'], 17);
 
     const sheet = renderContactSheet(
       [{ label: 'COBBLE DG', sprite: cobble, cellW: 24, cellH: 24 }],
@@ -391,13 +396,30 @@ describe('@holtjs/craft/three', () => {
     assert.ok(res.atlas.json.frames['struct/campfire#0'].emissiveCenter);
 
     const addedTextures: string[] = [];
+    const addedMeta: Record<string, any> = {};
+    let createdAnimsFor: string | null = null;
+    let recordedYaw: number | null | undefined;
     registerThreeAtlasOnStage(
       {
         textures: {
           exists: () => false,
           addCanvas: (key) => {
             addedTextures.push(key);
-            return { add() {} };
+            const texObj = {
+              atlasYaw: null as number | null | undefined,
+              add(name: string | number, _si: number, _x: number, _y: number, _w: number, _h: number, meta?: any) {
+                if (key === 'nightfall_atlas') {
+                  recordedYaw = texObj.atlasYaw;
+                  addedMeta[String(name)] = meta;
+                }
+              },
+            };
+            return texObj;
+          },
+        },
+        anims: {
+          createFromAtlas(k) {
+            createdAnimsFor = k;
           },
         },
       },
@@ -411,8 +433,15 @@ describe('@holtjs/craft/three', () => {
           putImageData() {},
         }),
       }),
+      { createAnims: true },
     );
     assert.deepEqual(addedTextures, ['nightfall_atlas', 'nightfall_atlas_normal', 'nightfall_atlas_emissive']);
+    assert.equal(createdAnimsFor, 'nightfall_atlas');
+    assert.ok(Math.abs((recordedYaw ?? 0) - Math.PI / 4) < 1e-6);
+    assert.equal(addedMeta['chars/survivor/idle/d0/f0'].char, 'chars/survivor');
+    assert.equal(addedMeta['chars/survivor/idle/d0/f0'].clip, 'idle');
+    assert.ok(Array.isArray(addedMeta['chars/survivor/idle/d0/f0'].anchors?.hand));
+    assert.ok(Array.isArray(addedMeta['struct/campfire#0'].emissiveCenter));
     baker.dispose();
     assert.ok(renderPass >= 27);
   });

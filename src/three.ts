@@ -6,7 +6,12 @@
 // Reads pixels directly from WebGL (`gl.readPixels` with `premultipliedAlpha: false`), trims empty AABB margins to tight
 // pixel silhouettes while shifting `ax/ay` & `anchors` in lockstep, and optionally bakes camera-space normal maps + emissive glow masks!
 
-import { writeRgbaToCanvas, type MinimalCanvas2D, type StageSceneTextureHost } from './atlas.ts';
+import {
+  writeRgbaToCanvas,
+  type MinimalCanvas2D,
+  type StageFrameMetaInput,
+  type StageSceneTextureHost,
+} from './atlas.ts';
 import { encodePngRgba, type PixelSpriteLike, type Rgb } from './pixel.ts';
 
 // ---- Minimal Structural `THREE` Namespace Interface (Zero `@types/three` Required!) ----
@@ -958,16 +963,47 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
  * Register a `ThreePackedAtlas` (plus optional `${textureKey}_normal` and `${textureKey}_emissive` textures)
  * directly on a `@holtjs/stage` `Scene` with all named sub-frames!
  */
+export interface RegisterThreeAtlasOptions {
+  /** Automatically invoke `scene.anims.createFromAtlas(textureKey, ...)` when `@holtjs/stage@>=0.7.0` is present! */
+  readonly createAnims?: boolean;
+  readonly defaultFrameRate?: number;
+  readonly defaultRepeat?: number;
+  readonly clips?: Readonly<Record<string, unknown>>;
+}
+
+function toStageFrameMeta(r: ThreeAtlasFrame): StageFrameMetaInput {
+  return {
+    ax: r.ax,
+    ay: r.ay,
+    anchors: r.anchors,
+    emissiveCenter: r.emissiveCenter,
+    emissivePower: r.emissivePower,
+    char: typeof r.char === 'string' ? r.char : undefined,
+    actor: typeof r.actor === 'string' ? r.actor : undefined,
+    clip: typeof r.clip === 'string' ? r.clip : undefined,
+    dir: typeof r.dir === 'number' || typeof r.dir === 'string' ? r.dir : undefined,
+    frame: typeof r.frame === 'number' ? r.frame : undefined,
+    frames: typeof r.frames === 'number' ? r.frames : undefined,
+    loop: typeof r.loop === 'boolean' ? r.loop : undefined,
+  };
+}
+
 export function registerThreeAtlasOnStage(
   scene: StageSceneTextureHost,
   textureKey: string,
   atlas: ThreePackedAtlas,
   createCanvas: (w: number, h: number) => MinimalCanvas2D,
+  options?: RegisterThreeAtlasOptions,
 ): void {
   if (!scene.textures.exists(textureKey)) {
     const tex = scene.textures.addCanvas(textureKey, writeRgbaToCanvas(atlas, createCanvas));
-    for (const [name, r] of Object.entries(atlas.json.frames)) {
-      tex.add(name, 0, r.x, r.y, r.w, r.h);
+    if (tex) {
+      tex.atlasYaw = atlas.json.yaw;
+      tex.atlasPitch = atlas.json.pitch;
+      tex.atlasScale = atlas.json.scale;
+      for (const [name, r] of Object.entries(atlas.json.frames)) {
+        tex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+      }
     }
   }
   const normalKey = `${textureKey}_normal`;
@@ -976,8 +1012,13 @@ export function registerThreeAtlasOnStage(
       normalKey,
       writeRgbaToCanvas({ width: atlas.width, height: atlas.height, rgba: atlas.normalRgba }, createCanvas),
     );
-    for (const [name, r] of Object.entries(atlas.json.frames)) {
-      nTex.add(name, 0, r.x, r.y, r.w, r.h);
+    if (nTex) {
+      nTex.atlasYaw = atlas.json.yaw;
+      nTex.atlasPitch = atlas.json.pitch;
+      nTex.atlasScale = atlas.json.scale;
+      for (const [name, r] of Object.entries(atlas.json.frames)) {
+        nTex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+      }
     }
   }
   const emissiveKey = `${textureKey}_emissive`;
@@ -986,9 +1027,21 @@ export function registerThreeAtlasOnStage(
       emissiveKey,
       writeRgbaToCanvas({ width: atlas.width, height: atlas.height, rgba: atlas.emissiveRgba }, createCanvas),
     );
-    for (const [name, r] of Object.entries(atlas.json.frames)) {
-      eTex.add(name, 0, r.x, r.y, r.w, r.h);
+    if (eTex) {
+      eTex.atlasYaw = atlas.json.yaw;
+      eTex.atlasPitch = atlas.json.pitch;
+      eTex.atlasScale = atlas.json.scale;
+      for (const [name, r] of Object.entries(atlas.json.frames)) {
+        eTex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+      }
     }
+  }
+  if (options?.createAnims && typeof scene.anims?.createFromAtlas === 'function') {
+    scene.anims.createFromAtlas(textureKey, {
+      defaultFrameRate: options.defaultFrameRate,
+      defaultRepeat: options.defaultRepeat,
+      clips: options.clips,
+    });
   }
 }
 
