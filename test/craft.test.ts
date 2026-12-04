@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import zlib from 'node:zlib';
+
+import {
+  PixelCanvas,
+  compilePixelGrid,
+  derivePaletteVariants,
+  derivePixelRamp,
+  encodePngRgba,
+  parseHexRgb,
+  rgbToHex,
+} from '../src/pixel.ts';
+import {
+  GRAVEYARD_PRESETS,
+  bakeDirectionalCharacterSheet,
+  compileCustomBodySpec,
+  createRigState,
+  projectAllSockets2D,
+  renderDecorPropSheet,
+  renderRigPose,
+  validateRigClip,
+  validateRigCosmetic,
+  validateRigCustomBody,
+  validateRigDecorProp,
+} from '../src/rig3d.ts';
+import {
+  BLOB47_CANONICAL_MASKS,
+  bakeNormalMapRgba,
+  bakePixelBlob47Sheet,
+  bakePixelDualGridSheet,
+  computeBlob47Index,
+  computeDualGridMask,
+} from '../src/tilemap.ts';
+import { packSpriteAtlas, registerAtlasOnStage } from '../src/atlas.ts';
+import { renderContactSheet } from '../src/inspect.ts';
+
+describe('@holtjs/craft/pixel', () => {
+  it('derives hue-shifted 4-shade ramps, 16 variants, and compiles ASCII pixel grids', () => {
+    const ramp = derivePixelRamp('#3b82f6');
+    assert.equal(ramp.length, 4);
+    assert.equal(rgbToHex(parseHexRgb('#3b82f6')), '#3b82f6');
+
+    const variants = derivePaletteVariants('#e11d48', 16);
+    assert.equal(variants.length, 16);
+
+    const lantern = compilePixelGrid(
+      {
+        width: 6,
+        height: 8,
+        palette: { I: '#475569', G: '#facc15' },
+        front: [
+          '..II..',
+          '.IIII.',
+          '.IGGI.',
+          '.IGGI.',
+          '.IGGI.',
+          '.IIII.',
+          '..II..',
+          '.IIII.',
+        ],
+      },
+      { bevel: true, outline: true, contactShadow: true, pad: 2 },
+    );
+    assert.equal(lantern.width, 10);
+    assert.equal(lantern.height, 12);
+    // Center glow pixel + outline pixel should be opaque
+    assert.equal(lantern.getPixel(4, 5)[3], 255);
+    assert.equal(lantern.getPixel(2, 5)[3], 255);
+  });
+
+  it('encodes valid RFC-2083 PNG files readable by zlib inflate without external deps', () => {
+    const canvas = new PixelCanvas(200, 180); // > 65535 raw bytes -> exercises multi-block stored DEFLATE!
+    canvas.fillRect(10, 10, 80, 60, '#a6e236');
+    canvas.applyOrderedDither(90, 10, 80, 60, '#1e293b', '#38bdf8', 0.5);
+    const png = encodePngRgba(canvas.width, canvas.height, canvas.rgba);
+
+    // Check PNG signature
+    assert.deepEqual(Array.from(png.slice(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+    // Locate IDAT chunk and verify standard Node zlib.inflateSync decodes exact scanline byte length!
+    const idatLen = (png[33] << 24) | (png[34] << 16) | (png[35] << 8) | png[36];
+    const idatTag = String.fromCharCode(png[37], png[38], png[39], png[40]);
+    assert.equal(idatTag, 'IDAT');
+    const inflated = zlib.inflateSync(png.subarray(41, 41 + idatLen));
+    assert.equal(inflated.length, (200 * 4 + 1) * 180);
+  });
+});
+
+describe('@holtjs/craft/rig3d', () => {
+  it('projects 9 canonical sockets with front/back occlusion and bakes Graveyard Keeper humanoid & zombie sheets', () => {
+    const keeper = compileCustomBodySpec(GRAVEYARD_PRESETS.keeperBody);
+    const frontState = createRigState(keeper, 0);
+    const sockets = projectAllSockets2D(frontState);
+    assert.equal(sockets.back.behind, true);
+    assert.equal(sockets.headTop.behind, false);
+
+    const cell = renderRigPose(frontState, {
+      cosmetics: [GRAVEYARD_PRESETS.cosmetics.ironAxe, GRAVEYARD_PRESETS.cosmetics.blazingTorch],
+    });
+    assert.equal(cell.width, 32);
+    assert.equal(cell.height, 32);
+    let opaqueCount = 0;
+    for (let i = 3; i < cell.rgba.length; i += 4) if (cell.rgba[i] > 0) opaqueCount++;
+    assert.ok(opaqueCount > 180, `expected rich character silhouette, got ${opaqueCount} px`);
+
+    const sheet = bakeDirectionalCharacterSheet(GRAVEYARD_PRESETS.keeperBody, {
+      dirs: 4,
+      rows: [
+        { clip: 'walk', name: 'walk' },
+        { clip: GRAVEYARD_PRESETS.clips.chop, name: 'chop' },
+      ],
+      cosmetics: [GRAVEYARD_PRESETS.cosmetics.ironAxe],
+    });
+    assert.equal(sheet.rowCount, 8);
+    assert.ok(sheet.frames.length >= 32);
+    assert.ok(sheet.normalRgba && sheet.normalRgba.length === sheet.rgba.length);
+  });
+
+  it('validates custom specs and bakes 26-degree oblique Graveyard Keeper props', () => {
+    assert.equal(validateRigCustomBody(GRAVEYARD_PRESETS.keeperBody).ok, true);
+    assert.equal(validateRigCustomBody(GRAVEYARD_PRESETS.zombieBody).ok, true);
+    assert.equal(validateRigCosmetic(GRAVEYARD_PRESETS.cosmetics.ironAxe).ok, true);
+    assert.equal(validateRigClip(GRAVEYARD_PRESETS.clips.chop).ok, true);
+    assert.equal(validateRigDecorProp(GRAVEYARD_PRESETS.props.tombstone).ok, true);
+
+    const tomb = renderDecorPropSheet(GRAVEYARD_PRESETS.props.tombstone);
+    assert.equal(tomb.width, 32 * 4);
+    assert.equal(tomb.height, 40);
+  });
+});
+
+describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
+  it('bakes 16-tile Dual-Grid cobblestone, 47-tile Blob stone walls, packs atlases, and renders 4x contact sheets', () => {
+    assert.equal(computeDualGridMask(true, false, true, false), 5);
+    assert.equal(BLOB47_CANONICAL_MASKS.length, 47);
+    assert.ok(computeBlob47Index(true, true, true, false, false, false, false, false) >= 0);
+
+    const cobble = bakePixelDualGridSheet({
+      id: 'graveyard_cobble',
+      tileSize: 24,
+      baseColor: '#64748b',
+      style: 'cobble',
+    });
+    assert.equal(cobble.tileCount, 16);
+    assert.equal(cobble.width, 96);
+    assert.ok(cobble.normalRgba);
+
+    const fence = bakePixelBlob47Sheet({
+      id: 'iron_fence',
+      tileSize: 24,
+      capColor: '#475569',
+      style: 'iron_fence',
+    });
+    assert.equal(fence.tileCount, 47);
+
+    const normal = bakeNormalMapRgba(cobble.rgba, cobble.width, cobble.height);
+    assert.equal(normal.length, cobble.rgba.length);
+
+    const atlas = packSpriteAtlas([
+      {
+        id: 'cobble_dg',
+        width: cobble.width,
+        height: cobble.height,
+        rgba: cobble.rgba,
+        normalRgba: cobble.normalRgba,
+        subFrames: cobble.frames.map((f) => ({ key: `cobble_${f.mask}`, x: f.x, y: f.y, w: f.w, h: f.h })),
+      },
+    ]);
+    assert.ok(atlas.frames.cobble_15);
+    assert.ok(atlas.toPng().length > 100);
+
+    let registeredFrames = 0;
+    registerAtlasOnStage(
+      {
+        textures: {
+          exists: () => false,
+          addCanvas: () => ({ add: () => { registeredFrames++; } }),
+        },
+      },
+      'test_atlas',
+      atlas,
+      (w, h) => ({
+        width: w,
+        height: h,
+        getContext: () => ({
+          createImageData: (iw, ih) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
+          putImageData: () => {},
+        }),
+      }),
+    );
+    assert.equal(registeredFrames, 17); // 1 whole + 16 subFrames
+
+    const sheet = renderContactSheet(
+      [{ label: 'COBBLE DG', sprite: cobble, cellW: 24, cellH: 24 }],
+      { scale: 4, title: 'CRAFT QA' },
+    );
+    assert.ok(sheet.width > 384 && sheet.png[0] === 137);
+  });
+});

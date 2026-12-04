@@ -1,0 +1,16 @@
+# Holt Craft (`@holtjs/craft`)
+
+> Zero-dependency procedural pixel-art, analytical 3D->2D character/prop/socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and 4x AI visual contact-sheet inspector in pure zero-DOM TypeScript.
+
+## Subpaths
+- `@holtjs/craft`: Full barrel (`Craft` namespace + all subpaths).
+- `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS `encodePngRgba`.
+- `@holtjs/craft/rig3d`: Analytical 3D->2D character/humanoid/monster/prop baker (`bakeDirectionalCharacterSheet`, `renderDecorPropSheet`, `projectAllSockets2D`, `GRAVEYARD_PRESETS`).
+- `@holtjs/craft/tilemap`: Textured 16-tile Dual-Grid (`bakePixelDualGridSheet`), 47-tile Blob (`bakePixelBlob47Sheet`), 3x3 Sobel `bakeNormalMapRgba`.
+- `@holtjs/craft/atlas`: Shelf sprite & normal-map atlas packer (`packSpriteAtlas`, `registerAtlasOnStage`).
+- `@holtjs/craft/inspect`: 4x nearest-neighbor visual QA contact sheet (`renderContactSheet`).
+
+## Links
+- [README](https://github.com/botiverse-play/craft/blob/main/README.md)
+- [Craft Agent Skill](https://github.com/botiverse-play/craft/blob/main/skills/craft/SKILL.md)
+- [Subpath API Reference](https://github.com/botiverse-play/craft/blob/main/skills/craft/references/subpaths.md)

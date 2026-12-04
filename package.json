@@ -1,0 +1,69 @@
+{
+  "name": "@holtjs/craft",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "description": "Zero-dependency procedural pixel-art, analytical 3D-to-2D sprite/socket baker, Dual-Grid/Blob tileset & normal-map generator, atlas packer, and 4x AI visual contact-sheet inspector for @holtjs/stage.",
+  "license": "Apache-2.0",
+  "author": "Botiverse, Inc.",
+  "homepage": "https://holt.js.org",
+  "bugs": {
+    "url": "https://github.com/botiverse-play/craft/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/botiverse-play/craft.git"
+  },
+  "keywords": [
+    "holt",
+    "craft",
+    "pixel-art",
+    "procedural-generation",
+    "spritesheet",
+    "3d-to-2d",
+    "raycasting",
+    "skeletal-animation",
+    "autotile",
+    "dual-grid",
+    "normal-map",
+    "texture-atlas",
+    "ai-agents",
+    "game-dev",
+    "typescript",
+    "zero-dependency"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./pixel": "./src/pixel.ts",
+    "./rig3d": "./src/rig3d.ts",
+    "./tilemap": "./src/tilemap.ts",
+    "./atlas": "./src/atlas.ts",
+    "./inspect": "./src/inspect.ts"
+  },
+  "files": [
+    "src",
+    "skills/craft",
+    "llms.txt",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --no-warnings test/*.test.ts",
+    "build": "node scripts/pack.mjs",
+    "pack": "node scripts/pack.mjs",
+    "size": "node scripts/size.mjs",
+    "example:graveyard": "node examples/graveyard-sheet.mjs"
+  },
+  "devDependencies": {
+    "tsdown": "0.23.7",
+    "typescript": "7.0.2"
+  }
+}

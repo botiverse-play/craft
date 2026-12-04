@@ -1,0 +1,203 @@
+// Shelf Sprite & Normal-Map Atlas Packer with Stage Metadata (`@holtjs/craft/atlas`).
+// 100% pure ES2022 TypeScript — zero DOM, zero external dependencies.
+
+import { encodePngRgba, type PixelSpriteLike } from './pixel.ts';
+import { bakeNormalMapRgba } from './tilemap.ts';
+
+export interface AtlasInputItem {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8ClampedArray;
+  readonly normalRgba?: Uint8ClampedArray;
+  /** Optional sub-frames inside this strip/grid (relative to item `(0, 0)`). */
+  readonly subFrames?: ReadonlyArray<{
+    readonly key: string;
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+    readonly pivotX?: number;
+    readonly pivotY?: number;
+  }>;
+  readonly pivotX?: number;
+  readonly pivotY?: number;
+}
+
+export interface PackedFrameRect {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly pivotX: number;
+  readonly pivotY: number;
+}
+
+export interface PackAtlasOptions {
+  readonly maxWidth?: number; // default 1024
+  readonly padding?: number;  // default 2 (prevents UV bleeding)
+  readonly powerOfTwo?: boolean; // default false
+  readonly bakeNormals?: boolean; // default true
+}
+
+export interface PackedSpriteAtlas {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8ClampedArray;
+  readonly normalRgba?: Uint8ClampedArray;
+  readonly frames: Readonly<Record<string, PackedFrameRect>>;
+  toPng(): Uint8Array;
+  toNormalPng(): Uint8Array | null;
+}
+
+function nextPow2(n: number): number {
+  let p = 1;
+  while (p < n) p <<= 1;
+  return p;
+}
+
+/**
+ * Pack multiple sprites, animation strips, or tilesets into one tight RGBA sprite atlas
+ * (plus optional synchronized tangent-space normal-map atlas) with border padding.
+ */
+export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtlasOptions = {}): PackedSpriteAtlas {
+  const pad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const maxW = Math.max(64, Math.floor(opts.maxWidth ?? 1024));
+
+  // Sort tallest-first for compact shelf packing
+  const sorted = [...items].sort((a, b) => b.height - a.height || b.width - a.width);
+  const placements: Array<{ item: AtlasInputItem; x: number; y: number }> = [];
+
+  let curX = pad;
+  let curY = pad;
+  let rowH = 0;
+  let usedW = pad * 2;
+
+  for (const item of sorted) {
+    if (curX + item.width + pad > maxW && curX > pad) {
+      curX = pad;
+      curY += rowH + pad;
+      rowH = 0;
+    }
+    placements.push({ item, x: curX, y: curY });
+    curX += item.width + pad;
+    if (curX > usedW) usedW = curX;
+    if (item.height > rowH) rowH = item.height;
+  }
+
+  const rawW = Math.max(1, usedW);
+  const rawH = Math.max(1, curY + rowH + pad);
+  const width = opts.powerOfTwo ? nextPow2(rawW) : rawW;
+  const height = opts.powerOfTwo ? nextPow2(rawH) : rawH;
+
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  const wantNormals = opts.bakeNormals !== false;
+  const normalRgba = wantNormals ? new Uint8ClampedArray(width * height * 4) : undefined;
+  const frames: Record<string, PackedFrameRect> = {};
+
+  for (const { item, x, y } of placements) {
+    const itemNorm = wantNormals
+      ? (item.normalRgba ?? bakeNormalMapRgba(item.rgba, item.width, item.height))
+      : undefined;
+
+    for (let sy = 0; sy < item.height; sy++) {
+      const srcOff = sy * item.width * 4;
+      const dstOff = ((y + sy) * width + x) * 4;
+      rgba.set(item.rgba.subarray(srcOff, srcOff + item.width * 4), dstOff);
+      if (normalRgba && itemNorm) {
+        normalRgba.set(itemNorm.subarray(srcOff, srcOff + item.width * 4), dstOff);
+      }
+    }
+
+    frames[item.id] = {
+      key: item.id,
+      x,
+      y,
+      w: item.width,
+      h: item.height,
+      pivotX: item.pivotX ?? 0.5,
+      pivotY: item.pivotY ?? 0.5,
+    };
+
+    if (item.subFrames?.length) {
+      for (const sf of item.subFrames) {
+        frames[sf.key] = {
+          key: sf.key,
+          x: x + sf.x,
+          y: y + sf.y,
+          w: sf.w,
+          h: sf.h,
+          pivotX: sf.pivotX ?? 0.5,
+          pivotY: sf.pivotY ?? 0.5,
+        };
+      }
+    }
+  }
+
+  return {
+    width,
+    height,
+    rgba,
+    ...(normalRgba ? { normalRgba } : {}),
+    frames,
+    toPng() {
+      return encodePngRgba(width, height, rgba);
+    },
+    toNormalPng() {
+      return normalRgba ? encodePngRgba(width, height, normalRgba) : null;
+    },
+  };
+}
+
+/** Minimal structural interface matching `@holtjs/stage` `Scene` + canvas factory (zero runtime coupling). */
+export interface StageSceneTextureHost {
+  readonly textures: {
+    exists(key: string): boolean;
+    addCanvas(key: string, canvas: unknown): {
+      add(name: string | number, sourceIndex: number, x: number, y: number, width: number, height: number): unknown;
+    };
+  };
+}
+
+export interface MinimalCanvas2D {
+  width: number;
+  height: number;
+  getContext(type: '2d'): {
+    createImageData(w: number, h: number): { data: Uint8ClampedArray };
+    putImageData(img: unknown, x: number, y: number): void;
+  } | null;
+}
+
+/** Copy any `PixelSpriteLike` (`{ width, height, rgba }`) onto a browser or `@napi-rs/canvas` 2D canvas. */
+export function writeRgbaToCanvas(
+  sprite: PixelSpriteLike,
+  createCanvas: (w: number, h: number) => MinimalCanvas2D,
+): MinimalCanvas2D {
+  const canvas = createCanvas(sprite.width, sprite.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('writeRgbaToCanvas: 2D context unavailable');
+  const img = ctx.createImageData(sprite.width, sprite.height);
+  img.data.set(sprite.rgba);
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+/**
+ * Register a `PackedSpriteAtlas` (and all of its named frames) directly onto a `@holtjs/stage` `Scene`
+ * in one call, using `scene.textures.exists(key)` safely.
+ */
+export function registerAtlasOnStage(
+  scene: StageSceneTextureHost,
+  textureKey: string,
+  atlas: PackedSpriteAtlas,
+  createCanvas: (w: number, h: number) => MinimalCanvas2D,
+): void {
+  if (!scene.textures.exists(textureKey)) {
+    const canvas = writeRgbaToCanvas(atlas, createCanvas);
+    const tex = scene.textures.addCanvas(textureKey, canvas);
+    for (const f of Object.values(atlas.frames)) {
+      tex.add(f.key, 0, f.x, f.y, f.w, f.h);
+    }
+  }
+}
