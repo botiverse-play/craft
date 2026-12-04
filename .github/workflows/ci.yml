@@ -28,6 +28,8 @@ jobs:
         run: pnpm run test
       - name: Pack @holtjs/craft
         run: pnpm run pack
+      - name: Run Three.js 2:1 isometric baker smoke
+        run: pnpm run example:three
       - name: Run Krafteers smooth 2:1 isometric HD 3D showcase smoke
         run: pnpm run example:krafteers
       - name: Run Graveyard Keeper pixel asset showcase smoke
