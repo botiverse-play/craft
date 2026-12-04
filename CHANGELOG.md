@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.4.0] - 2026-12-04
+
+### Added
+- **Oriented 3D->2D Socket Projection (`[x, y, angleRad, zBias]` & `charKit.handSocket`, `src/three.ts`, `src/atlas.ts`)**:
+  - Extended `ThreeRenderSpriteOptions.anchors` and `ThreeCharacterModelDef.build().anchors` to accept oriented `ThreeSocketInput` (`{ pos, tip, ref? }`) alongside legacy `ThreeVec3Like` points (`handAnchor` remains `[x, y]` for 100% backwards compatibility).
+  - Added `charKit.handSocket(rig, localAxis?)` projecting `handR`'s exact 2D screen-space tool-shaft angle `angleRad` (`atan2(dy, dx)`) and camera-space front/back body occlusion `zBias` (`+1` in front of `hips`, `-1` behind `hips`), preserved cleanly across `trimRenderedSprite()` silhouette cropping and `registerThreeAtlasOnStage()`.
+
 ## [0.3.1] - 2026-12-04
 
 ### Added
