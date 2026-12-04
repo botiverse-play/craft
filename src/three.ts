@@ -72,12 +72,14 @@ export interface ThreeGeometryLike {
 }
 
 export interface ThreeObject3DLike {
+  parent?: ThreeObject3DLike | null;
   position: ThreeVec3Like;
   rotation: { x: number; y: number; z: number; set(x: number, y: number, z: number): unknown };
   scale: { x: number; y: number; z: number; set(x: number, y: number, z: number): unknown; setScalar(s: number): unknown };
   quaternion: { setFromUnitVectors(from: ThreeVec3Like, to: ThreeVec3Like): unknown };
   matrixWorld: unknown;
   visible: boolean;
+  renderOrder?: number;
   castShadow?: boolean;
   receiveShadow?: boolean;
   isMesh?: boolean;
@@ -201,17 +203,25 @@ export interface ThreeViewConfig {
   readonly canvas?: unknown;
 }
 
-/** Projected 2D socket: legacy `[x, y]` point or oriented `[x, y, angleRad, zBias]` (`zBias = +1` front of body, `-1` behind body). */
+/**
+ * Projected 2D socket:
+ * - `[x, y]` point
+ * - `[x, y, angleRad, zBias]` oriented shaft (`zBias = +1` front of body, `-1` behind body)
+ * - `[x, y, angleRad, zBias, ux, uy, vx, vy]` full 2x2 projected 3D->2D basis (`u` = foreshortened shaft, `v` = sheared blade/transverse axis)
+ */
 export type ThreeProjectedAnchor =
   | readonly [number, number]
-  | readonly [number, number, number, number];
+  | readonly [number, number, number, number]
+  | readonly [number, number, number, number, number, number, number, number];
 
-/** 3D socket input: either a point `ThreeVec3Like` (`-> [x, y]`) or an oriented grip socket `{ pos, tip, ref? }` (`-> [x, y, angleRad, zBias]`). */
+/** 3D socket input: point `ThreeVec3Like` (`-> [x, y]`), oriented shaft `{ pos, tip, ref? }` (`-> 4-tuple`), or 2x2 basis `{ pos, tip, bladeTip, ref? }` (`-> 8-tuple`). */
 export interface ThreeSocketInput {
   /** World-space socket origin (e.g. `rig.handR.getWorldPosition(...)`). */
   readonly pos: ThreeVec3Like;
   /** World-space point along the socket's grip/shaft axis (e.g. `local (0, 0, +10)` transformed by `handR.matrixWorld`). */
   readonly tip: ThreeVec3Like;
+  /** Optional world-space point along the perpendicular blade/transverse axis (emits `[ux, uy, vx, vy]` for foreshortening + isometric shear!). */
+  readonly bladeTip?: ThreeVec3Like;
   /** Optional world-space depth reference (e.g. `rig.hips` center; defaults to `(0, 0, 0)`). */
   readonly ref?: ThreeVec3Like;
 }
@@ -223,6 +233,12 @@ export interface ThreeRenderSpriteOptions {
   readonly pitch?: number;
   readonly bounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
   readonly anchors?: Readonly<Record<string, ThreeAnchorInput>> | null;
+  /** Optional 3D depth-holdout object(s) (e.g. character body when baking held equipment): writes exact 3D depth (`colorWrite: false, depthWrite: true`) so fingers/forearms/torso occlude the weapon per-pixel! */
+  readonly holdout?: ThreeObject3DLike | readonly ThreeObject3DLike[] | null;
+  /** Whether `holdout` meshes still cast 3D directional shadows onto `object` (`default = true`). */
+  readonly holdoutCastShadow?: boolean;
+  /** Optional per-render override of `view.outlinePx` (`0` disables silhouette ink outline). */
+  readonly outlinePx?: number;
   readonly trim?: boolean;
   readonly bakeNormals?: boolean;
   readonly bakeEmissive?: boolean;
@@ -281,6 +297,33 @@ export interface ThreeCharacterModelDef<TRig = Record<string, unknown>> {
 }
 
 export type ThreeModelDef<TRig = any> = ThreeStaticModelDef | ThreeCharacterModelDef<TRig>;
+
+export interface ThreeEquipmentToolSpec<TRig = any> {
+  /** Frame prefix in the packed atlas (e.g. `'equip/axe'`, `'equip/spear'`, `'equip/torch'`). */
+  readonly name: string;
+  /** Build the 3D weapon/tool root in socket-local space (grip origin at `(0, 0, 0)`). */
+  readonly build: () => ThreeObject3DLike;
+  /** Optional socket selector on `rig` (defaults to `(rig) => rig.handR`). */
+  readonly attachTo?: (rig: TRig) => ThreeObject3DLike;
+  /**
+   * Optional per-clip / per-frame grip pose callback invoked after `charDef.pose(rig, clip, phase, frame)`.
+   * Allows per-action wrist/carry angles (e.g. spear carried at `38°` in `'walk'` vs leveled `0°` in `'thrust'`).
+   */
+  readonly grip?: (tool: ThreeObject3DLike, clip: string, phase: number, frame: number, rig: TRig) => void;
+  readonly meta?: Readonly<Record<string, unknown>>;
+}
+
+export interface ThreeBakeEquipmentOptions {
+  /** Extra world-unit frustum reach beyond character bounds for long weapons such as spears/halberds (`default = 18`). */
+  readonly reach?: number;
+  /** Whether the character body casts 3D directional shadows onto the held weapon (`default = true`). */
+  readonly holdoutCastShadow?: boolean;
+  /** Optional silhouette ink outline radius override (`default = view.outlinePx`). */
+  readonly outlinePx?: number;
+  readonly trim?: boolean;
+  readonly bakeNormals?: boolean;
+  readonly bakeEmissive?: boolean;
+}
 
 export interface ThreeBakedItem {
   readonly name: string;
@@ -447,9 +490,11 @@ export function trimRenderedSprite(sprite: ThreeRenderedSprite, padPx = 1): Thre
     ? Object.fromEntries(
         Object.entries(sprite.anchors).map(([k, pt]) => [
           k,
-          pt.length >= 4
-            ? ([round10(pt[0] - x0), round10(pt[1] - y0), pt[2]!, pt[3]!] as const)
-            : ([round10(pt[0] - x0), round10(pt[1] - y0)] as const),
+          pt.length === 8
+            ? ([round10(pt[0] - x0), round10(pt[1] - y0), pt[2], pt[3], pt[4], pt[5], pt[6], pt[7]] as const)
+            : pt.length >= 4
+              ? ([round10(pt[0] - x0), round10(pt[1] - y0), pt[2]!, pt[3]!] as const)
+              : ([round10(pt[0] - x0), round10(pt[1] - y0)] as const),
         ]),
       )
     : undefined;
@@ -519,6 +564,11 @@ export interface ThreeIsometricBaker {
   readonly fill: ThreeDirectionalLightLike;
   renderSprite(object: ThreeObject3DLike, opts?: ThreeRenderSpriteOptions): ThreeRenderedSprite;
   bakeDef(def: ThreeModelDef): ThreeBakedItem[];
+  bakeEquipment<TRig = any>(
+    charDef: ThreeCharacterModelDef<TRig>,
+    tools: readonly ThreeEquipmentToolSpec<TRig>[],
+    opts?: ThreeBakeEquipmentOptions,
+  ): ThreeBakedItem[];
   bakeGroups(
     groups: Readonly<Record<string, readonly ThreeModelDef[]>>,
     opts?: { only?: readonly string[] | null; atlasWidth?: number; gap?: number },
@@ -571,6 +621,13 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
   scene.add(sun, sun.target, hemi, fill, fill.target);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   const normalMat = new THREE.MeshNormalMaterial();
+  const depthHoldoutMat = new THREE.MeshStandardMaterial({ colorWrite: false, depthWrite: true }) as {
+    colorWrite?: boolean;
+    depthWrite?: boolean;
+    dispose?(): void;
+  };
+  depthHoldoutMat.colorWrite = false;
+  depthHoldoutMat.depthWrite = true;
   const tmpV = new THREE.Vector3();
   const sunDirVec = new THREE.Vector3();
 
@@ -625,10 +682,63 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     const doNormals = opts.bakeNormals ?? view.bakeNormals;
     const doEmissive = opts.bakeEmissive ?? view.bakeEmissive;
     const doTrim = opts.trim ?? view.trim;
+    const outlineRadius = opts.outlinePx ?? view.outlinePx;
 
-    scene.add(object);
+    let topRoot: ThreeObject3DLike = object;
+    while (topRoot.parent && topRoot.parent !== scene) topRoot = topRoot.parent;
+    const addedRoots: ThreeObject3DLike[] = [];
+    if (topRoot.parent !== scene) {
+      scene.add(topRoot);
+      addedRoots.push(topRoot);
+    }
+
+    const rawHoldouts: readonly ThreeObject3DLike[] = opts.holdout
+      ? (Array.isArray(opts.holdout) ? opts.holdout : [opts.holdout])
+      : [];
+    for (const hr of rawHoldouts) {
+      let hTop: ThreeObject3DLike = hr;
+      while (hTop.parent && hTop.parent !== scene) hTop = hTop.parent;
+      if (hTop.parent !== scene && !addedRoots.includes(hTop)) {
+        scene.add(hTop);
+        addedRoots.push(hTop);
+      }
+    }
+
+    for (const r of addedRoots) r.updateMatrixWorld(true);
     object.updateMatrixWorld(true);
     aim(yaw, pitch);
+
+    const targetMeshes = new Set<ThreeObject3DLike>();
+    object.traverse((m) => {
+      if (m.isMesh) targetMeshes.add(m);
+    });
+
+    const savedHoldouts: Array<{
+      mesh: ThreeObject3DLike;
+      material: unknown;
+      renderOrder: number | undefined;
+      castShadow: boolean | undefined;
+    }> = [];
+    if (rawHoldouts.length > 0 || topRoot !== object) {
+      const seenHoldout = new Set<ThreeObject3DLike>();
+      const collectHoldouts = (rootNode: ThreeObject3DLike) => {
+        rootNode.traverse((m) => {
+          if (!m.isMesh || targetMeshes.has(m) || seenHoldout.has(m)) return;
+          seenHoldout.add(m);
+          savedHoldouts.push({
+            mesh: m,
+            material: m.material,
+            renderOrder: m.renderOrder,
+            castShadow: m.castShadow,
+          });
+          m.material = depthHoldoutMat;
+          m.renderOrder = -10;
+          if (opts.holdoutCastShadow === false) m.castShadow = false;
+        });
+      };
+      if (topRoot !== object) collectHoldouts(topRoot);
+      for (const hr of rawHoldouts) collectHoldouts(hr);
+    }
 
     const b = opts.bounds ?? projectBox(new THREE.Box3().setFromObject(object));
     const S = view.scale;
@@ -646,8 +756,9 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
 
-    // Self-shadowing frustum around object
-    const box = new THREE.Box3().setFromObject(object);
+    // Self-shadowing frustum around object (including shadow-casting body holdout when present)
+    const shadowRoot = savedHoldouts.length > 0 && opts.holdoutCastShadow !== false ? topRoot : object;
+    const box = new THREE.Box3().setFromObject(shadowRoot);
     const size = box.getSize(new THREE.Vector3());
     const centre = box.getCenter(new THREE.Vector3());
     const extent = Math.max(size.x, size.y, size.z) * 0.75 + 4;
@@ -671,7 +782,7 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     renderer.render(scene, camera);
     const rgba = readGlPixelsTopDown(gl, w, h);
     addSilhouetteOutlineRgba(rgba, w, h, {
-      outlinePx: view.outlinePx,
+      outlinePx: outlineRadius,
       outlineColor: view.outlineColor,
       outlineAlpha: view.outlineAlpha,
     });
@@ -683,10 +794,19 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
       const prevShadow = renderer.shadowMap.enabled;
       if (THREE.LinearSRGBColorSpace !== undefined) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       renderer.shadowMap.enabled = false;
-      scene.overrideMaterial = normalMat;
-      renderer.render(scene, camera);
-      const rawNorm = readGlPixelsTopDown(gl, w, h);
-      scene.overrideMaterial = null;
+      let rawNorm: Uint8ClampedArray;
+      if (savedHoldouts.length > 0) {
+        const savedTargets = [...targetMeshes].map((m) => ({ mesh: m, material: m.material }));
+        for (const t of savedTargets) t.mesh.material = normalMat;
+        renderer.render(scene, camera);
+        rawNorm = readGlPixelsTopDown(gl, w, h);
+        for (const t of savedTargets) t.mesh.material = t.material;
+      } else {
+        scene.overrideMaterial = normalMat;
+        renderer.render(scene, camera);
+        rawNorm = readGlPixelsTopDown(gl, w, h);
+        scene.overrideMaterial = null;
+      }
       renderer.shadowMap.enabled = prevShadow;
       renderer.outputColorSpace = prevColorSpace;
 
@@ -746,7 +866,12 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
       }
     }
 
-    scene.remove(object);
+    for (const hState of savedHoldouts) {
+      hState.mesh.material = hState.material;
+      hState.mesh.renderOrder = hState.renderOrder ?? 0;
+      if (hState.castShadow !== undefined) hState.mesh.castShadow = hState.castShadow;
+    }
+    for (const r of addedRoots) scene.remove(r);
 
     const round1000 = (n: number): number => Math.round(n * 1000) / 1000;
     const projectCam = (v: ThreeVec3Like): readonly [number, number, number] => {
@@ -765,6 +890,16 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
         const dy = p1[1] - p0[1];
         const angleRad = Math.hypot(dx, dy) > 1e-5 ? round1000(Math.atan2(dy, dx)) : -1.571;
         const zBias = p0[2] >= refZ ? 1 : -1;
+        if (v.bladeTip) {
+          const spanU = Math.max(1e-6, tmpV.copy(v.tip).sub(v.pos).length() * S);
+          const p2 = projectCam(v.bladeTip);
+          const spanV = Math.max(1e-6, tmpV.copy(v.bladeTip).sub(v.pos).length() * S);
+          const ux = round1000(dx / spanU);
+          const uy = round1000(dy / spanU);
+          const vx = round1000((p2[0] - p0[0]) / spanV);
+          const vy = round1000((p2[1] - p0[1]) / spanV);
+          return [round10(p0[0]), round10(p0[1]), angleRad, zBias, ux, uy, vx, vy] as const;
+        }
         return [round10(p0[0]), round10(p0[1]), angleRad, zBias] as const;
       }
       const p = projectCam(v);
@@ -856,6 +991,84 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
           });
         }
       }
+    }
+    root.rotation.y = 0;
+    return out;
+  }
+
+  function bakeEquipment<TRig = any>(
+    charDef: ThreeCharacterModelDef<TRig>,
+    tools: readonly ThreeEquipmentToolSpec<TRig>[],
+    opts: ThreeBakeEquipmentOptions = {},
+  ): ThreeBakedItem[] {
+    const out: ThreeBakedItem[] = [];
+    if (!tools.length) return out;
+
+    const { root, rig } = charDef.build();
+    const step = (Math.PI * 2) / charDef.dirs;
+    const yaws = Array.from({ length: charDef.dirs }, (_, d) => Math.PI / 2 - d * step);
+    const restB = characterBounds(root, yaws);
+    const grow = (charDef.motion ?? 10) + (opts.reach ?? 18);
+    const bounds = {
+      minX: restB.minX - grow,
+      minY: restB.minY - grow,
+      maxX: restB.maxX + grow,
+      maxY: restB.maxY + grow,
+    };
+
+    for (const toolSpec of tools) {
+      const socket = toolSpec.attachTo ? toolSpec.attachTo(rig) : ((rig as Record<string, any>).handR as ThreeObject3DLike);
+      if (!socket) {
+        throw new Error(`bakeEquipment("${toolSpec.name}"): character rig has no handR socket and attachTo() was not provided`);
+      }
+      const toolRoot = toolSpec.build();
+      const basePx = toolRoot.position.x, basePy = toolRoot.position.y, basePz = toolRoot.position.z;
+      const baseRx = toolRoot.rotation.x, baseRy = toolRoot.rotation.y, baseRz = toolRoot.rotation.z;
+      const baseSx = toolRoot.scale.x, baseSy = toolRoot.scale.y, baseSz = toolRoot.scale.z;
+      socket.add(toolRoot);
+
+      for (const [clip, spec] of Object.entries(charDef.clips)) {
+        const frames = spec.frames;
+        for (let d = 0; d < charDef.dirs; d++) {
+          for (let f = 0; f < frames; f++) {
+            const phase = frames > 1 ? f / frames : 0;
+            root.rotation.y = 0;
+            toolRoot.position.set(basePx, basePy, basePz);
+            toolRoot.rotation.set(baseRx, baseRy, baseRz);
+            toolRoot.scale.set(baseSx, baseSy, baseSz);
+            charDef.pose(rig, clip, phase, f);
+            toolSpec.grip?.(toolRoot, clip, phase, f, rig);
+            root.rotation.y = yaws[d];
+            root.updateMatrixWorld(true);
+
+            const sprite = renderSprite(toolRoot, {
+              yaw: view.yaw,
+              bounds,
+              holdout: root,
+              holdoutCastShadow: opts.holdoutCastShadow,
+              outlinePx: opts.outlinePx,
+              trim: opts.trim ?? charDef.trim,
+              bakeNormals: opts.bakeNormals,
+              bakeEmissive: opts.bakeEmissive,
+            });
+            out.push({
+              name: `${toolSpec.name}/${clip}/d${d}/f${f}`,
+              sprite,
+              meta: {
+                char: toolSpec.name,
+                baseChar: charDef.name,
+                clip,
+                dir: d,
+                frame: f,
+                frames,
+                loop: spec.loop ?? true,
+                ...(toolSpec.meta ?? {}),
+              },
+            });
+          }
+        }
+      }
+      socket.remove(toolRoot);
     }
     root.rotation.y = 0;
     return out;
@@ -990,10 +1203,12 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     fill,
     renderSprite,
     bakeDef,
+    bakeEquipment,
     bakeGroups,
     packAtlas,
     dispose() {
       normalMat.dispose?.();
+      depthHoldoutMat.dispose?.();
       if (ownsRenderer) renderer.dispose();
     },
   };
@@ -1846,6 +2061,34 @@ export function createThreeCharKit(THREE: ThreeNamespace) {
     return { hand: { pos, tip, ref } };
   }
 
+  /**
+   * Full 2x2 projected 3D->2D hand basis socket (`[x, y, angleRad, zBias, ux, uy, vx, vy]`):
+   * projects both the 3D tool-shaft unit vector (`localShaftAxis`, default `[0, 0, 1]`) and orthogonalized
+   * blade/transverse unit vector (`localBladeAxis`, default `[0, -1, 0]`) so `@holtjs/stage@>=0.10.0`
+   * `syncAttachment` solves exact perspective foreshortening + 45°/30° isometric shear + per-clip wrist angles!
+   */
+  function handBasisSocket(
+    rig: ThreeHumanoidRig,
+    localShaftAxis: readonly [number, number, number] = [0, 0, 1],
+    localBladeAxis: readonly [number, number, number] = [0, -1, 0],
+  ): Record<string, ThreeSocketInput> {
+    rig.handR.updateMatrixWorld(true);
+    rig.hips.updateMatrixWorld(true);
+    const u = new THREE.Vector3(localShaftAxis[0], localShaftAxis[1], localShaftAxis[2]).normalize();
+    const rawV = new THREE.Vector3(localBladeAxis[0], localBladeAxis[1], localBladeAxis[2]);
+    rawV.addScaledVector(u, -rawV.dot(u));
+    if (rawV.length() < 1e-5) {
+      rawV.set(Math.abs(u.y) < 0.9 ? 0 : 1, Math.abs(u.y) < 0.9 ? -1 : 0, 0);
+      rawV.addScaledVector(u, -rawV.dot(u));
+    }
+    rawV.normalize();
+    const pos = rig.handR.getWorldPosition(new THREE.Vector3());
+    const tip = u.clone().multiplyScalar(10).applyMatrix4(rig.handR.matrixWorld);
+    const bladeTip = rawV.clone().multiplyScalar(10).applyMatrix4(rig.handR.matrixWorld);
+    const ref = rig.hips.getWorldPosition(new THREE.Vector3());
+    return { hand: { pos, tip, bladeTip, ref } };
+  }
+
   function boot(d: { w: number; h: number; d: number; z: number; sole: number }, color: number | unknown) {
     return group(at(box(d.w, d.h, d.d, color), 0, -d.sole + d.h / 2, d.z));
   }
@@ -1863,6 +2106,7 @@ export function createThreeCharKit(THREE: ThreeNamespace) {
     gait,
     handAnchor,
     handSocket,
+    handBasisSocket,
     boot,
   };
 }

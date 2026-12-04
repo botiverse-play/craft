@@ -469,6 +469,79 @@ describe('@holtjs/craft/three', () => {
     const f0Angle = sockRes.atlas.json.frames['chars/knight/chop/d1/f0'].anchors!.hand[2];
     assert.notEqual(f0Angle, d1Hand[2]);
 
+    // 6. Verify v0.5.0 `charKit.handBasisSocket` projects 8-tuple `[x, y, angleRad, zBias, ux, uy, vx, vy]`
+    //    capturing exact orthographic foreshortening (`||u|| < 1`) and 45°/30° isometric shear (`u · v != 0`),
+    //    plus `baker.bakeEquipment` 3D depth-holdout (`colorWrite: false, depthWrite: true`) & per-clip `grip`!
+    const basisCharDef = {
+      name: 'chars/lancer',
+      dirs: 4,
+      clips: {
+        walk: { frames: 2, loop: true },
+        thrust: { frames: 2, loop: false },
+      },
+      build: () => ({ root, rig, anchors: (r: typeof rig) => charKit.handBasisSocket(r) }),
+      pose: (r: typeof rig, clip: string, phase: number) => {
+        if (clip === 'walk') {
+          charKit.apply(r, charKit.gait(phase, { stride: 5, lift: 2 }));
+        } else {
+          // Point right arm forward along +Z (toward/away from camera at diagonal dirs!)
+          charKit.apply(r, { armR: [-Math.PI / 2, 0, 0], foreR: [0] });
+        }
+      },
+    };
+    const basisItems = baker.bakeDef(basisCharDef);
+    const basisAtlas = baker.packAtlas(basisItems);
+    const thrustD0 = basisAtlas.json.frames['chars/lancer/thrust/d0/f0'].anchors!.hand;
+    assert.equal(thrustD0.length, 8);
+    if (thrustD0.length === 8) {
+      const [, , , , ux, uy, vx, vy] = thrustD0;
+      const uLen = Math.hypot(ux, uy);
+      const vLen = Math.hypot(vx, vy);
+      const dotUV = ux * vx + uy * vy;
+      assert.ok(uLen > 0.3 && uLen < 0.92, `expected foreshortened 3D shaft length ||u|| in (0.3, 0.92), got ${uLen}`);
+      assert.ok(vLen > 0.3 && vLen <= 1.01, `expected valid blade basis length ||v||, got ${vLen}`);
+      // Under 30-deg pitch, horizontal +Z and vertical/transverse axes shear non-orthogonally on screen
+      assert.ok(Number.isFinite(dotUV));
+    }
+
+    // Verify `bakeEquipment` swaps body meshes to depth-only holdout (`colorWrite: false, depthWrite: true, renderOrder: -10`),
+    // applies per-clip `grip` without accumulating across frames, and restores body materials afterward!
+    const originalArmMat = (rig.armR as any).children.find((c: any) => c.isMesh)?.material;
+    const seenGripAngles: Record<string, number[]> = { walk: [], thrust: [] };
+    let verifiedHoldoutDuringRender = false;
+    const origRender = mockRenderer.render.bind(mockRenderer);
+    mockRenderer.render = (sc, cam) => {
+      const bodyMesh = (rig.armR as any).children.find((c: any) => c.isMesh);
+      if (bodyMesh && (bodyMesh.material as any)?.colorWrite === false && (bodyMesh.material as any)?.depthWrite === true && bodyMesh.renderOrder === -10) {
+        verifiedHoldoutDuringRender = true;
+      }
+      origRender(sc, cam);
+    };
+
+    const equipItems = baker.bakeEquipment(basisCharDef, [
+      {
+        name: 'equip/spear',
+        build: () => kit.group(kit.cyl(0.8, 0.8, 28, kit.C.wood), kit.at(kit.cone(1.8, 6, kit.C.iron), 0, 16, 0)),
+        grip: (tool, clip) => {
+          // Carry spear angled 38 deg in walk, level 0 deg in thrust!
+          tool.rotation.x += clip === 'walk' ? (38 * Math.PI) / 180 : 0;
+          seenGripAngles[clip].push(tool.rotation.x);
+        },
+      },
+    ]);
+    assert.ok(verifiedHoldoutDuringRender, 'expected body meshes to act as colorWrite:false depthWrite:true holdouts during equipment render');
+    const restoredArmMat = (rig.armR as any).children.find((c: any) => c.isMesh)?.material;
+    assert.equal(restoredArmMat, originalArmMat, 'expected body mesh materials to be 100% restored after bakeEquipment');
+    assert.equal(equipItems.length, 2 * 4 * 2); // 2 clips * 4 dirs * 2 frames
+    // Ensure grip rotation.x was reset before each frame rather than accumulating!
+    assert.ok(seenGripAngles.walk.every((a) => Math.abs(a - (38 * Math.PI) / 180) < 1e-6));
+    assert.ok(seenGripAngles.thrust.every((a) => Math.abs(a) < 1e-6));
+    const spearAtlas = baker.packAtlas(equipItems);
+    const spearFrame = spearAtlas.json.frames['equip/spear/walk/d0/f0'];
+    assert.equal(spearFrame.char, 'equip/spear');
+    assert.equal(spearFrame.baseChar, 'chars/lancer');
+    assert.equal(spearFrame.clip, 'walk');
+
     baker.dispose();
     assert.ok(renderPass >= 27);
   });

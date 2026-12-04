@@ -4,7 +4,7 @@
 
 ## Subpaths
 - `@holtjs/craft`: Full barrel (`Craft` namespace + all 8 subpaths).
-- `@holtjs/craft/three`: GPU / Headless-WebGL2 Three.js `45°/30°` 2:1 isometric mesh, character & GLB baker (`createThreeBaker`, `createThreeKit`, `createThreeCharKit`, `trimRenderedSprite`, `registerThreeAtlasOnStage`, tight silhouette crop + GPU normal maps + emissive glow masks; `three` optional peer).
+- `@holtjs/craft/three`: GPU / Headless-WebGL2 Three.js `45°/30°` 2:1 isometric mesh, character, 3D Z-holdout equipment & GLB baker (`createThreeBaker`, `bakeEquipment`, `createThreeKit`, `createThreeCharKit`, `handBasisSocket`, `trimRenderedSprite`, `registerThreeAtlasOnStage`, tight silhouette crop + GPU normal maps + emissive glow masks; `three` optional peer).
 - `@holtjs/craft/hd3d`: Pure-CPU zero-Three.js smooth `45°/30°` 2:1 isometric 3x3 SSAA 3D character, prop & painted Dual-Grid terrain baker (`renderHdCharacterCell`, `bakeHdCharacterSheet`, `renderHdPropSheet`, `bakeHdDualGridSheet`, `KRAFTEERS_PRESETS`).
 - `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS compressed `encodePngRgba`.
 - `@holtjs/craft/rig3d`: Crisp pixel 3D->2D character/humanoid/monster/prop & 9-socket baker (`bakeDirectionalCharacterSheet`, `renderDecorPropSheet`, `projectAllSockets2D`, `GRAVEYARD_PRESETS`).
