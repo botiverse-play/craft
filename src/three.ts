@@ -12,7 +12,7 @@ import {
   type StageFrameMetaInput,
   type StageSceneTextureHost,
 } from './atlas.ts';
-import { encodePngRgba, type PixelSpriteLike, type Rgb } from './pixel.ts';
+import { encodePngRgba, encodePng8Rgba, type PixelSpriteLike, type Rgb } from './pixel.ts';
 
 // ---- Minimal Structural `THREE` Namespace Interface (Zero `@types/three` Required!) ----
 
@@ -332,6 +332,8 @@ export interface ThreeBakedItem {
 }
 
 export interface ThreeAtlasFrame {
+  /** 0-based atlas page index (`0..P-1`, emitted when `pages.length > 1` for `@holtjs/stage@>=0.13.0`). */
+  readonly page?: number;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -355,7 +357,22 @@ export interface ThreeAtlasJson {
   readonly yaw: number;
   readonly pitch: number;
   readonly size: readonly [number, number];
+  /** Per-page `[width, height]` dimensions when packed across 1 or more texture pages. */
+  readonly pageSizes?: ReadonlyArray<readonly [number, number]>;
   readonly frames: Readonly<Record<string, ThreeAtlasFrame>>;
+}
+
+export interface ThreePackedAtlasPage extends PixelSpriteLike {
+  readonly page: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8ClampedArray;
+  readonly normalRgba?: Uint8ClampedArray;
+  readonly emissiveRgba?: Uint8ClampedArray;
+  toPng(): Uint8Array;
+  toPng8(maxColors?: number): Uint8Array;
+  toNormalPng(): Uint8Array | null;
+  toEmissivePng(): Uint8Array | null;
 }
 
 export interface ThreePackedAtlas extends PixelSpriteLike {
@@ -364,10 +381,13 @@ export interface ThreePackedAtlas extends PixelSpriteLike {
   readonly rgba: Uint8ClampedArray;
   readonly normalRgba?: Uint8ClampedArray;
   readonly emissiveRgba?: Uint8ClampedArray;
+  /** All packed texture pages (`pages.length >= 1`; `pages[0]` matches top-level `width`/`height`/`rgba`). */
+  readonly pages: ReadonlyArray<ThreePackedAtlasPage>;
   readonly json: ThreeAtlasJson;
   /** Area savings ratio (`0..1`) achieved by tight silhouette cropping across all packed sprites. */
   readonly trimSavedRatio: number;
   toPng(): Uint8Array;
+  toPng8(maxColors?: number): Uint8Array;
   toNormalPng(): Uint8Array | null;
   toEmissivePng(): Uint8Array | null;
 }
@@ -1074,15 +1094,39 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     return out;
   }
 
-  function packAtlas(items: readonly ThreeBakedItem[], opts: { width?: number; gap?: number } = {}): ThreePackedAtlas {
+  function packAtlas(
+    items: readonly ThreeBakedItem[],
+    opts: { width?: number; maxHeight?: number; gap?: number } = {},
+  ): ThreePackedAtlas {
     const maxW = Math.max(64, opts.width ?? 2048);
+    const maxH = opts.maxHeight !== undefined ? Math.max(64, opts.maxHeight) : Infinity;
     const gap = Math.max(1, opts.gap ?? 2);
     const order = [...items].sort((a, b) => b.sprite.h - a.sprite.h || a.name.localeCompare(b.name));
 
+    const pageBins: Array<{
+      placed: Array<{ item: ThreeBakedItem; x: number; y: number }>;
+      usedRight: number;
+      height: number;
+    }> = [];
+
+    let curPlaced: Array<{ item: ThreeBakedItem; x: number; y: number }> = [];
     let x = gap, y = gap, rowH = 0, usedRight = 64;
-    const placed: Array<{ item: ThreeBakedItem; x: number; y: number }> = [];
     let untrimmedArea = 0;
     let trimmedArea = 0;
+
+    const flushBin = () => {
+      if (curPlaced.length === 0 && pageBins.length > 0) return;
+      pageBins.push({
+        placed: curPlaced,
+        usedRight,
+        height: Math.max(1, y + rowH + gap),
+      });
+      curPlaced = [];
+      x = gap;
+      y = gap;
+      rowH = 0;
+      usedRight = 64;
+    };
 
     for (const item of order) {
       const sw = item.sprite.w, sh = item.sprite.h;
@@ -1093,80 +1137,106 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
         y += rowH + gap;
         rowH = 0;
       }
-      placed.push({ item, x, y });
+      if (y + sh + gap > maxH && curPlaced.length > 0) {
+        flushBin();
+      }
+      curPlaced.push({ item, x, y });
       x += sw + gap;
       if (x > usedRight) usedRight = x;
       if (sh > rowH) rowH = sh;
     }
+    flushBin();
 
-    const width = opts.width ?? Math.min(maxW, usedRight);
-    const height = Math.max(1, y + rowH + gap);
-    const rgba = new Uint8ClampedArray(width * height * 4);
     const hasNormals = items.some((it) => Boolean(it.sprite.normalRgba));
     const hasEmissive = items.some((it) => Boolean(it.sprite.emissiveRgba));
-    const normalRgba = hasNormals ? new Uint8ClampedArray(width * height * 4) : undefined;
-    const emissiveRgba = hasEmissive ? new Uint8ClampedArray(width * height * 4) : undefined;
-
-    if (normalRgba) {
-      for (let i = 0; i < normalRgba.length; i += 4) {
-        normalRgba[i] = 128; normalRgba[i + 1] = 128; normalRgba[i + 2] = 255; normalRgba[i + 3] = 0;
-      }
-    }
-
+    const isMultiPage = pageBins.length > 1;
     const frames: Record<string, ThreeAtlasFrame> = {};
-    for (const { item, x: px, y: py } of placed) {
-      const sp = item.sprite;
-      for (let r = 0; r < sp.h; r++) {
-        const sOff = r * sp.w * 4;
-        const dOff = ((py + r) * width + px) * 4;
-        rgba.set(sp.rgba.subarray(sOff, sOff + sp.w * 4), dOff);
-        if (normalRgba && sp.normalRgba) {
-          normalRgba.set(sp.normalRgba.subarray(sOff, sOff + sp.w * 4), dOff);
-        }
-        if (emissiveRgba && sp.emissiveRgba) {
-          emissiveRgba.set(sp.emissiveRgba.subarray(sOff, sOff + sp.w * 4), dOff);
+
+    const pages: ThreePackedAtlasPage[] = pageBins.map((bin, pageIdx) => {
+      const width = opts.width ?? Math.min(maxW, bin.usedRight);
+      const height = bin.height;
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      const normalRgba = hasNormals ? new Uint8ClampedArray(width * height * 4) : undefined;
+      const emissiveRgba = hasEmissive ? new Uint8ClampedArray(width * height * 4) : undefined;
+
+      if (normalRgba) {
+        for (let i = 0; i < normalRgba.length; i += 4) {
+          normalRgba[i] = 128; normalRgba[i + 1] = 128; normalRgba[i + 2] = 255; normalRgba[i + 3] = 0;
         }
       }
-      frames[item.name] = {
-        x: px,
-        y: py,
-        w: sp.w,
-        h: sp.h,
-        ax: sp.ax[0],
-        ay: sp.ax[1],
-        ...(sp.anchors ? { anchors: sp.anchors } : {}),
-        ...(sp.emissiveCenter ? { emissiveCenter: sp.emissiveCenter } : {}),
-        ...(sp.emissivePower !== undefined ? { emissivePower: sp.emissivePower } : {}),
-        ...item.meta,
-      };
-    }
 
+      for (const { item, x: px, y: py } of bin.placed) {
+        const sp = item.sprite;
+        for (let r = 0; r < sp.h; r++) {
+          const sOff = r * sp.w * 4;
+          const dOff = ((py + r) * width + px) * 4;
+          rgba.set(sp.rgba.subarray(sOff, sOff + sp.w * 4), dOff);
+          if (normalRgba && sp.normalRgba) {
+            normalRgba.set(sp.normalRgba.subarray(sOff, sOff + sp.w * 4), dOff);
+          }
+          if (emissiveRgba && sp.emissiveRgba) {
+            emissiveRgba.set(sp.emissiveRgba.subarray(sOff, sOff + sp.w * 4), dOff);
+          }
+        }
+        frames[item.name] = {
+          ...(isMultiPage ? { page: pageIdx } : {}),
+          x: px,
+          y: py,
+          w: sp.w,
+          h: sp.h,
+          ax: sp.ax[0],
+          ay: sp.ax[1],
+          ...(sp.anchors ? { anchors: sp.anchors } : {}),
+          ...(sp.emissiveCenter ? { emissiveCenter: sp.emissiveCenter } : {}),
+          ...(sp.emissivePower !== undefined ? { emissivePower: sp.emissivePower } : {}),
+          ...item.meta,
+        };
+      }
+
+      return {
+        page: pageIdx,
+        width,
+        height,
+        rgba,
+        ...(normalRgba ? { normalRgba } : {}),
+        ...(emissiveRgba ? { emissiveRgba } : {}),
+        toPng: () => encodePngRgba(width, height, rgba),
+        toPng8: (maxColors = 256) => encodePng8Rgba(width, height, rgba, maxColors),
+        toNormalPng: () => (normalRgba ? encodePngRgba(width, height, normalRgba) : null),
+        toEmissivePng: () => (emissiveRgba ? encodePngRgba(width, height, emissiveRgba) : null),
+      };
+    });
+
+    const p0 = pages[0];
     const trimSavedRatio = untrimmedArea > 0 ? round10(Math.max(0, 1 - trimmedArea / untrimmedArea) * 100) / 100 : 0;
     const json: ThreeAtlasJson = {
       scale: view.scale,
       yaw: view.yaw,
       pitch: view.pitch,
-      size: [width, height],
+      size: [p0.width, p0.height],
+      ...(isMultiPage ? { pageSizes: pages.map((pg) => [pg.width, pg.height] as const) } : {}),
       frames,
     };
 
     return {
-      width,
-      height,
-      rgba,
-      ...(normalRgba ? { normalRgba } : {}),
-      ...(emissiveRgba ? { emissiveRgba } : {}),
+      width: p0.width,
+      height: p0.height,
+      rgba: p0.rgba,
+      ...(p0.normalRgba ? { normalRgba: p0.normalRgba } : {}),
+      ...(p0.emissiveRgba ? { emissiveRgba: p0.emissiveRgba } : {}),
+      pages,
       json,
       trimSavedRatio,
-      toPng: () => encodePngRgba(width, height, rgba),
-      toNormalPng: () => (normalRgba ? encodePngRgba(width, height, normalRgba) : null),
-      toEmissivePng: () => (emissiveRgba ? encodePngRgba(width, height, emissiveRgba) : null),
+      toPng: p0.toPng,
+      toPng8: p0.toPng8,
+      toNormalPng: p0.toNormalPng,
+      toEmissivePng: p0.toEmissivePng,
     };
   }
 
   function bakeGroups(
     groups: Readonly<Record<string, readonly ThreeModelDef[]>>,
-    opts: { only?: readonly string[] | null; atlasWidth?: number; gap?: number } = {},
+    opts: { only?: readonly string[] | null; atlasWidth?: number; maxAtlasHeight?: number; gap?: number } = {},
   ) {
     const byGroup: Record<string, ThreeBakedItem[]> = {};
     const items: ThreeBakedItem[] = [];
@@ -1187,7 +1257,7 @@ export function createThreeBaker(THREE: ThreeNamespace, config: ThreeViewConfig 
     }
 
     return {
-      atlas: packAtlas(items, { width: opts.atlasWidth, gap: opts.gap }),
+      atlas: packAtlas(items, { width: opts.atlasWidth, maxHeight: opts.maxAtlasHeight, gap: opts.gap }),
       items,
       byGroup,
     };
@@ -1253,11 +1323,14 @@ export function registerThreeAtlasOnStage(
   if (!scene.textures.exists(textureKey)) {
     const tex = scene.textures.addCanvas(textureKey, writeRgbaToCanvas(atlas, createCanvas));
     if (tex) {
+      for (let p = 1; p < atlas.pages.length; p++) {
+        tex.addSource?.(writeRgbaToCanvas(atlas.pages[p], createCanvas));
+      }
       tex.atlasYaw = atlas.json.yaw;
       tex.atlasPitch = atlas.json.pitch;
       tex.atlasScale = atlas.json.scale;
       for (const [name, r] of Object.entries(atlas.json.frames)) {
-        tex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+        tex.add(name, r.page ?? 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
       }
     }
   }
@@ -1268,11 +1341,17 @@ export function registerThreeAtlasOnStage(
       writeRgbaToCanvas({ width: atlas.width, height: atlas.height, rgba: atlas.normalRgba }, createCanvas),
     );
     if (nTex) {
+      for (let p = 1; p < atlas.pages.length; p++) {
+        const pg = atlas.pages[p];
+        if (pg.normalRgba) {
+          nTex.addSource?.(writeRgbaToCanvas({ width: pg.width, height: pg.height, rgba: pg.normalRgba }, createCanvas));
+        }
+      }
       nTex.atlasYaw = atlas.json.yaw;
       nTex.atlasPitch = atlas.json.pitch;
       nTex.atlasScale = atlas.json.scale;
       for (const [name, r] of Object.entries(atlas.json.frames)) {
-        nTex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+        nTex.add(name, r.page ?? 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
       }
     }
   }
@@ -1283,11 +1362,17 @@ export function registerThreeAtlasOnStage(
       writeRgbaToCanvas({ width: atlas.width, height: atlas.height, rgba: atlas.emissiveRgba }, createCanvas),
     );
     if (eTex) {
+      for (let p = 1; p < atlas.pages.length; p++) {
+        const pg = atlas.pages[p];
+        if (pg.emissiveRgba) {
+          eTex.addSource?.(writeRgbaToCanvas({ width: pg.width, height: pg.height, rgba: pg.emissiveRgba }, createCanvas));
+        }
+      }
       eTex.atlasYaw = atlas.json.yaw;
       eTex.atlasPitch = atlas.json.pitch;
       eTex.atlasScale = atlas.json.scale;
       for (const [name, r] of Object.entries(atlas.json.frames)) {
-        eTex.add(name, 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
+        eTex.add(name, r.page ?? 0, r.x, r.y, r.w, r.h, toStageFrameMeta(r));
       }
     }
   }

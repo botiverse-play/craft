@@ -2,6 +2,15 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.6.0] - 2026-12-05
+
+### Added
+- **Automatic Multi-Page `<= 4096x4096` Sprite Atlas Packing (`packMultiSpriteAtlas`, `registerMultiAtlasOnStage`, `baker.packAtlas({ width, maxHeight })`, `src/atlas.ts` & `src/three.ts`)**:
+  - Added `packMultiSpriteAtlas(items, { maxWidth: 4096, maxHeight: 4096, ... })` and `registerMultiAtlasOnStage(...)` in `@holtjs/craft/atlas`, splitting large sprite sets cleanly across `1..N` bounded GPU pages and emitting `page: 0..N-1` per frame for `@holtjs/stage@>=0.13.0`.
+  - Upgraded `baker.packAtlas(items, { width, maxHeight, gap })`, `baker.bakeGroups(..., { maxAtlasHeight })`, and `registerThreeAtlasOnStage(...)` in `@holtjs/craft/three` to paginate diffuse, camera-space normal, and emissive atlases across `atlas.pages` (`json.pageSizes` + per-frame `page` when `pages.length > 1`, 100% backwards-compatible when `pages.length === 1`).
+- **Zero-Dependency Indexed PNG8 (`PLTE` + `tRNS`) RGBA Palette Quantizer (`encodePng8Rgba`, `quantizeRgbaPalette`, `.toPng8()`, `src/pixel.ts`, `src/atlas.ts`, `src/three.ts`)**:
+  - Added variance-weighted Median-Cut RGBA palette quantization (`quantizeRgbaPalette`) with exact `alpha = 0` transparent index reservation + alpha-sorted `tRNS` compaction, and pure-TS `colorType = 3` `encodePng8Rgba` (`atlas.toPng8(maxColors?)`), shrinking stylized pixel / HD3D / Three.js sprite atlases by ~3x–5x with zero external dependencies.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

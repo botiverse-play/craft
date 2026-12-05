@@ -1,7 +1,7 @@
 // Shelf Sprite & Normal-Map Atlas Packer with Stage Metadata (`@holtjs/craft/atlas`).
 // 100% pure ES2022 TypeScript — zero DOM, zero external dependencies.
 
-import { encodePngRgba, type PixelSpriteLike } from './pixel.ts';
+import { encodePngRgba, encodePng8Rgba, type PixelSpriteLike } from './pixel.ts';
 import { bakeNormalMapRgba } from './tilemap.ts';
 
 export interface AtlasInputItem {
@@ -26,6 +26,7 @@ export interface AtlasInputItem {
 
 export interface PackedFrameRect {
   readonly key: string;
+  readonly page?: number;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -41,6 +42,13 @@ export interface PackAtlasOptions {
   readonly bakeNormals?: boolean; // default true
 }
 
+export interface PackMultiAtlasOptions extends PackAtlasOptions {
+  /** Maximum width per atlas page (`default = 4096`). */
+  readonly maxWidth?: number;
+  /** Maximum height per atlas page (`default = 4096`). */
+  readonly maxHeight?: number;
+}
+
 export interface PackedSpriteAtlas {
   readonly width: number;
   readonly height: number;
@@ -48,7 +56,25 @@ export interface PackedSpriteAtlas {
   readonly normalRgba?: Uint8ClampedArray;
   readonly frames: Readonly<Record<string, PackedFrameRect>>;
   toPng(): Uint8Array;
+  toPng8(maxColors?: number): Uint8Array;
   toNormalPng(): Uint8Array | null;
+}
+
+export interface PackedAtlasPage extends PixelSpriteLike {
+  readonly page: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8ClampedArray;
+  readonly normalRgba?: Uint8ClampedArray;
+  toPng(): Uint8Array;
+  toPng8(maxColors?: number): Uint8Array;
+  toNormalPng(): Uint8Array | null;
+}
+
+export interface PackedMultiSpriteAtlas {
+  readonly pageCount: number;
+  readonly pages: ReadonlyArray<PackedAtlasPage>;
+  readonly frames: Readonly<Record<string, PackedFrameRect>>;
 }
 
 function nextPow2(n: number): number {
@@ -144,9 +170,132 @@ export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtla
     toPng() {
       return encodePngRgba(width, height, rgba);
     },
+    toPng8(maxColors = 256) {
+      return encodePng8Rgba(width, height, rgba, maxColors);
+    },
     toNormalPng() {
       return normalRgba ? encodePngRgba(width, height, normalRgba) : null;
     },
+  };
+}
+
+/**
+ * Pack sprites across as many `<= maxWidth x maxHeight` pages (default `4096 x 4096`) as needed so
+ * no texture page ever exceeds GPU `MAX_TEXTURE_SIZE`, emitting `page: 0..P-1` on every frame for `@holtjs/stage@>=0.13.0`!
+ */
+export function packMultiSpriteAtlas(
+  items: readonly AtlasInputItem[],
+  opts: PackMultiAtlasOptions = {},
+): PackedMultiSpriteAtlas {
+  const pad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const maxW = Math.max(64, Math.floor(opts.maxWidth ?? 4096));
+  const maxH = Math.max(64, Math.floor(opts.maxHeight ?? 4096));
+  const wantNormals = opts.bakeNormals !== false;
+
+  const sorted = [...items].sort((a, b) => b.height - a.height || b.width - a.width);
+  const pageBins: Array<{
+    placements: Array<{ item: AtlasInputItem; x: number; y: number }>;
+    usedW: number;
+    usedH: number;
+  }> = [];
+
+  let curPlacements: Array<{ item: AtlasInputItem; x: number; y: number }> = [];
+  let curX = pad;
+  let curY = pad;
+  let rowH = 0;
+  let usedW = pad * 2;
+
+  const flushPage = () => {
+    if (curPlacements.length === 0 && pageBins.length > 0) return;
+    pageBins.push({
+      placements: curPlacements,
+      usedW: Math.max(1, usedW),
+      usedH: Math.max(1, curY + rowH + pad),
+    });
+    curPlacements = [];
+    curX = pad;
+    curY = pad;
+    rowH = 0;
+    usedW = pad * 2;
+  };
+
+  for (const item of sorted) {
+    if (curX + item.width + pad > maxW && curX > pad) {
+      curX = pad;
+      curY += rowH + pad;
+      rowH = 0;
+    }
+    if (curY + item.height + pad > maxH && curPlacements.length > 0) {
+      flushPage();
+    }
+    curPlacements.push({ item, x: curX, y: curY });
+    curX += item.width + pad;
+    if (curX > usedW) usedW = curX;
+    if (item.height > rowH) rowH = item.height;
+  }
+  flushPage();
+
+  const frames: Record<string, PackedFrameRect> = {};
+  const pages: PackedAtlasPage[] = pageBins.map((bin, pageIdx) => {
+    const width = opts.powerOfTwo ? nextPow2(bin.usedW) : bin.usedW;
+    const height = opts.powerOfTwo ? nextPow2(bin.usedH) : bin.usedH;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    const normalRgba = wantNormals ? new Uint8ClampedArray(width * height * 4) : undefined;
+
+    for (const { item, x, y } of bin.placements) {
+      const itemNorm = wantNormals
+        ? (item.normalRgba ?? bakeNormalMapRgba(item.rgba, item.width, item.height))
+        : undefined;
+      for (let sy = 0; sy < item.height; sy++) {
+        const srcOff = sy * item.width * 4;
+        const dstOff = ((y + sy) * width + x) * 4;
+        rgba.set(item.rgba.subarray(srcOff, srcOff + item.width * 4), dstOff);
+        if (normalRgba && itemNorm) {
+          normalRgba.set(itemNorm.subarray(srcOff, srcOff + item.width * 4), dstOff);
+        }
+      }
+      frames[item.id] = {
+        key: item.id,
+        page: pageIdx,
+        x,
+        y,
+        w: item.width,
+        h: item.height,
+        pivotX: item.pivotX ?? 0.5,
+        pivotY: item.pivotY ?? 0.5,
+      };
+      if (item.subFrames?.length) {
+        for (const sf of item.subFrames) {
+          frames[sf.key] = {
+            key: sf.key,
+            page: pageIdx,
+            x: x + sf.x,
+            y: y + sf.y,
+            w: sf.w,
+            h: sf.h,
+            pivotX: sf.pivotX ?? 0.5,
+            pivotY: sf.pivotY ?? 0.5,
+          };
+        }
+      }
+    }
+
+    return {
+      page: pageIdx,
+      width,
+      height,
+      rgba,
+      ...(normalRgba ? { normalRgba } : {}),
+      toPng: () => encodePngRgba(width, height, rgba),
+      toPng8: (maxColors = 256) => encodePng8Rgba(width, height, rgba, maxColors),
+      toNormalPng: () => (normalRgba ? encodePngRgba(width, height, normalRgba) : null),
+    };
+  });
+
+  return {
+    pageCount: pages.length,
+    pages,
+    frames,
   };
 }
 
@@ -176,6 +325,7 @@ export interface StageTextureLike {
   atlasYaw?: number | null;
   atlasPitch?: number | null;
   atlasScale?: number | null;
+  addSource?(image: unknown): unknown;
   add(
     name: string | number,
     sourceIndex: number,
@@ -247,6 +397,47 @@ export function registerAtlasOnStage(
     if (nTex) {
       for (const f of Object.values(atlas.frames)) {
         nTex.add(f.key, 0, f.x, f.y, f.w, f.h, { pivotX: f.pivotX, pivotY: f.pivotY });
+      }
+    }
+  }
+}
+
+/**
+ * Register a `PackedMultiSpriteAtlas` (`1..N` pages `<= 4096x4096`) directly onto a `@holtjs/stage@>=0.13.0` `Scene`!
+ */
+export function registerMultiAtlasOnStage(
+  scene: StageSceneTextureHost,
+  textureKey: string,
+  atlas: PackedMultiSpriteAtlas,
+  createCanvas: (w: number, h: number) => MinimalCanvas2D,
+): void {
+  if (atlas.pages.length === 0) return;
+  if (!scene.textures.exists(textureKey)) {
+    const c0 = writeRgbaToCanvas(atlas.pages[0], createCanvas);
+    const tex = scene.textures.addCanvas(textureKey, c0);
+    if (tex) {
+      for (let p = 1; p < atlas.pages.length; p++) {
+        tex.addSource?.(writeRgbaToCanvas(atlas.pages[p], createCanvas));
+      }
+      for (const f of Object.values(atlas.frames)) {
+        tex.add(f.key, f.page ?? 0, f.x, f.y, f.w, f.h, { pivotX: f.pivotX, pivotY: f.pivotY });
+      }
+    }
+  }
+  const normalKey = `${textureKey}_normal`;
+  if (atlas.pages[0].normalRgba && !scene.textures.exists(normalKey)) {
+    const p0 = atlas.pages[0];
+    const n0 = writeRgbaToCanvas({ width: p0.width, height: p0.height, rgba: p0.normalRgba! }, createCanvas);
+    const nTex = scene.textures.addCanvas(normalKey, n0);
+    if (nTex) {
+      for (let p = 1; p < atlas.pages.length; p++) {
+        const pg = atlas.pages[p];
+        if (pg.normalRgba) {
+          nTex.addSource?.(writeRgbaToCanvas({ width: pg.width, height: pg.height, rgba: pg.normalRgba }, createCanvas));
+        }
+      }
+      for (const f of Object.values(atlas.frames)) {
+        nTex.add(f.key, f.page ?? 0, f.x, f.y, f.w, f.h, { pivotX: f.pivotX, pivotY: f.pivotY });
       }
     }
   }
