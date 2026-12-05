@@ -16,6 +16,8 @@ export interface PixelDualGridSpec {
   /** Generate a paired 3x3 Sobel normal map (`normalRgba`) alongside `rgba`. Default `true`. */
   readonly bakeNormals?: boolean;
   readonly normalStrength?: number;
+  /** Optional per-side edge-texel extrusion around every cell (`default = 0` for tight `4x4` sheets; pass `2` for `FilterMode.LINEAR` rotated tiles). */
+  readonly extrude?: number;
 }
 
 export interface BakedPixelTileset {
@@ -54,7 +56,7 @@ function hash2D(ix: number, iy: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Oskar Stålberg 4-corner Dual-Grid mask (`bit0=TL, bit1=TR, bit2=BL, bit3=BR` -> `0..15`). */
+/** 4-corner half-offset Dual-Grid mask (`bit0=TL, bit1=TR, bit2=BL, bit3=BR` -> `0..15`). */
 export function computeDualGridMask(tl: boolean, tr: boolean, bl: boolean, br: boolean): number {
   return (tl ? 1 : 0) | (tr ? 2 : 0) | (bl ? 4 : 0) | (br ? 8 : 0);
 }
@@ -196,13 +198,15 @@ function evalDualGridInside(mask: number, u: number, v: number): number {
 }
 
 /**
- * Bake a 16-tile (`4x4` grid) Oskar Stålberg Dual-Grid pixel-art tileset with rich surface micro-texture,
- * 1px sunlit/shaded transition bevels, and optional 3x3 Sobel normal map for `@holtjs/stage`.
+ * Bake a 16-tile (`4x4` grid) Dual-Grid pixel-art tileset with rich surface micro-texture,
+ * 1px sunlit/shaded transition bevels, optional edge extrusion, and 3x3 Sobel normal map for `@holtjs/stage`.
  */
 export function bakePixelDualGridSheet(spec: PixelDualGridSpec): BakedPixelTileset {
   const ts = Math.max(8, Math.floor(spec.tileSize ?? 32));
+  const extrude = Math.max(0, Math.floor(spec.extrude ?? 0));
+  const stride = ts + extrude * 2;
   const cols = 4, rows = 4;
-  const width = ts * cols, height = ts * rows;
+  const width = stride * cols, height = stride * rows;
   const canvas = new PixelCanvas(width, height);
   const ramp = derivePixelRamp(spec.baseColor);
   const bgRgb = spec.backgroundColor ? parseHexRgb(spec.backgroundColor) : null;
@@ -211,8 +215,8 @@ export function bakePixelDualGridSheet(spec: PixelDualGridSpec): BakedPixelTiles
   const frames: Array<{ index: number; mask: number; x: number; y: number; w: number; h: number }> = [];
 
   for (let mask = 0; mask < 16; mask++) {
-    const ox = (mask % cols) * ts;
-    const oy = Math.floor(mask / cols) * ts;
+    const ox = (mask % cols) * stride + extrude;
+    const oy = Math.floor(mask / cols) * stride + extrude;
     frames.push({ index: mask, mask, x: ox, y: oy, w: ts, h: ts });
 
     for (let ly = 0; ly < ts; ly++) {
@@ -236,6 +240,33 @@ export function bakePixelDualGridSheet(spec: PixelDualGridSpec): BakedPixelTiles
           }
         } else if (bgRgb) {
           canvas.setPixel(ox + lx, oy + ly, bgRgb, 255);
+        }
+      }
+    }
+
+    if (extrude > 0) {
+      const buf = canvas.rgba;
+      const rowBytes = ts * 4;
+      const topSrc = (oy * width + ox) * 4;
+      const botSrc = ((oy + ts - 1) * width + ox) * 4;
+      for (let e = 1; e <= extrude; e++) {
+        buf.set(buf.subarray(topSrc, topSrc + rowBytes), ((oy - e) * width + ox) * 4);
+        buf.set(buf.subarray(botSrc, botSrc + rowBytes), ((oy + ts - 1 + e) * width + ox) * 4);
+      }
+      for (let ry = oy - extrude; ry < oy + ts + extrude; ry++) {
+        const leftSrc = (ry * width + ox) * 4;
+        const rightSrc = (ry * width + ox + ts - 1) * 4;
+        for (let e = 1; e <= extrude; e++) {
+          const lDst = leftSrc - e * 4;
+          buf[lDst] = buf[leftSrc];
+          buf[lDst + 1] = buf[leftSrc + 1];
+          buf[lDst + 2] = buf[leftSrc + 2];
+          buf[lDst + 3] = buf[leftSrc + 3];
+          const rDst = rightSrc + e * 4;
+          buf[rDst] = buf[rightSrc];
+          buf[rDst + 1] = buf[rightSrc + 1];
+          buf[rDst + 2] = buf[rightSrc + 2];
+          buf[rDst + 3] = buf[rightSrc + 3];
         }
       }
     }

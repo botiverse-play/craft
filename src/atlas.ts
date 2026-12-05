@@ -38,6 +38,11 @@ export interface PackedFrameRect {
 export interface PackAtlasOptions {
   readonly maxWidth?: number; // default 1024
   readonly padding?: number;  // default 2 (prevents UV bleeding)
+  /**
+   * Per-side edge-texel extrusion into the padding gutter (`default = Math.floor(padding / 2)` = `1` when `padding = 2`).
+   * Repeats each frame's outermost edge and corner texels outward so `FilterMode.LINEAR` rotated/scaled sprites never bleed transparent gutters.
+   */
+  readonly extrude?: number;
   readonly powerOfTwo?: boolean; // default false
   readonly bakeNormals?: boolean; // default true
 }
@@ -84,11 +89,65 @@ function nextPow2(n: number): number {
 }
 
 /**
+ * Repeat the outermost edge and corner texels of rectangle `(rx, ry, rw, rh)` outward by `extrude` pixels
+ * inside an RGBA buffer `(bufW × bufH)` so bilinear filtering never bleeds transparent or adjacent-cell texels.
+ */
+export function extrudeRectRgba(
+  buf: Uint8Array | Uint8ClampedArray,
+  bufW: number,
+  bufH: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  extrude: number,
+): void {
+  const ext = Math.max(0, Math.floor(extrude));
+  if (ext <= 0 || rw <= 0 || rh <= 0) return;
+  const rowBytes = rw * 4;
+  const topSrc = (ry * bufW + rx) * 4;
+  const botSrc = ((ry + rh - 1) * bufW + rx) * 4;
+  for (let e = 1; e <= ext; e++) {
+    if (ry - e >= 0) {
+      buf.set(buf.subarray(topSrc, topSrc + rowBytes), ((ry - e) * bufW + rx) * 4);
+    }
+    if (ry + rh - 1 + e < bufH) {
+      buf.set(buf.subarray(botSrc, botSrc + rowBytes), ((ry + rh - 1 + e) * bufW + rx) * 4);
+    }
+  }
+  const yStart = Math.max(0, ry - ext);
+  const yEnd = Math.min(bufH, ry + rh + ext);
+  for (let cy = yStart; cy < yEnd; cy++) {
+    const leftSrc = (cy * bufW + rx) * 4;
+    const rightSrc = (cy * bufW + rx + rw - 1) * 4;
+    for (let e = 1; e <= ext; e++) {
+      if (rx - e >= 0) {
+        const lDst = leftSrc - e * 4;
+        buf[lDst] = buf[leftSrc];
+        buf[lDst + 1] = buf[leftSrc + 1];
+        buf[lDst + 2] = buf[leftSrc + 2];
+        buf[lDst + 3] = buf[leftSrc + 3];
+      }
+      if (rx + rw - 1 + e < bufW) {
+        const rDst = rightSrc + e * 4;
+        buf[rDst] = buf[rightSrc];
+        buf[rDst + 1] = buf[rightSrc + 1];
+        buf[rDst + 2] = buf[rightSrc + 2];
+        buf[rDst + 3] = buf[rightSrc + 3];
+      }
+    }
+  }
+}
+
+/**
  * Pack multiple sprites, animation strips, or tilesets into one tight RGBA sprite atlas
- * (plus optional synchronized tangent-space normal-map atlas) with border padding.
+ * (plus optional synchronized tangent-space normal-map atlas) with border padding and edge extrusion.
  */
 export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtlasOptions = {}): PackedSpriteAtlas {
-  const pad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const rawPad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const extrude =
+    opts.extrude !== undefined ? Math.max(0, Math.floor(opts.extrude)) : Math.floor(rawPad / 2);
+  const pad = Math.max(rawPad, extrude * 2);
   const maxW = Math.max(64, Math.floor(opts.maxWidth ?? 1024));
 
   // Sort tallest-first for compact shelf packing
@@ -133,6 +192,12 @@ export function packSpriteAtlas(items: readonly AtlasInputItem[], opts: PackAtla
       rgba.set(item.rgba.subarray(srcOff, srcOff + item.width * 4), dstOff);
       if (normalRgba && itemNorm) {
         normalRgba.set(itemNorm.subarray(srcOff, srcOff + item.width * 4), dstOff);
+      }
+    }
+    if (extrude > 0) {
+      extrudeRectRgba(rgba, width, height, x, y, item.width, item.height, extrude);
+      if (normalRgba) {
+        extrudeRectRgba(normalRgba, width, height, x, y, item.width, item.height, extrude);
       }
     }
 
@@ -187,7 +252,10 @@ export function packMultiSpriteAtlas(
   items: readonly AtlasInputItem[],
   opts: PackMultiAtlasOptions = {},
 ): PackedMultiSpriteAtlas {
-  const pad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const rawPad = Math.max(0, Math.floor(opts.padding ?? 2));
+  const extrude =
+    opts.extrude !== undefined ? Math.max(0, Math.floor(opts.extrude)) : Math.floor(rawPad / 2);
+  const pad = Math.max(rawPad, extrude * 2);
   const maxW = Math.max(64, Math.floor(opts.maxWidth ?? 4096));
   const maxH = Math.max(64, Math.floor(opts.maxHeight ?? 4096));
   const wantNormals = opts.bakeNormals !== false;
@@ -252,6 +320,12 @@ export function packMultiSpriteAtlas(
         rgba.set(item.rgba.subarray(srcOff, srcOff + item.width * 4), dstOff);
         if (normalRgba && itemNorm) {
           normalRgba.set(itemNorm.subarray(srcOff, srcOff + item.width * 4), dstOff);
+        }
+      }
+      if (extrude > 0) {
+        extrudeRectRgba(rgba, width, height, x, y, item.width, item.height, extrude);
+        if (normalRgba) {
+          extrudeRectRgba(normalRgba, width, height, x, y, item.width, item.height, extrude);
         }
       }
       frames[item.id] = {
