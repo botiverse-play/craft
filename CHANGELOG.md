@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.6.1] - 2026-12-05
+
+### Added & Fixed
+- **Automatic Edge-Texel Extrusion in Atlas Packers & Dual-Grid Sheet Baker (`extrudeRectRgba`, `packSpriteAtlas`, `packMultiSpriteAtlas`, `bakePixelDualGridSheet`, `src/atlas.ts` & `src/tilemap.ts`)**:
+  - `packSpriteAtlas()` and `packMultiSpriteAtlas()` now automatically extrude each frame's outermost edge and corner texels (diffuse + normal map) into the inter-frame gutter (`extrude` defaults to `Math.floor(padding / 2)` = `1px` per side when `padding = 2`, and widens `padding` to `2 * extrude` when `extrude` is explicitly specified), preventing `FilterMode.LINEAR` transparent or neighbor-frame bleed on rotated/scaled quads.
+  - Added exported `extrudeRectRgba()` helper in `@holtjs/craft/atlas` and `extrude` option on `bakePixelDualGridSheet()` in `@holtjs/craft/tilemap`.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

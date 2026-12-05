@@ -6,10 +6,12 @@ import {
   quantizeRgbaPalette,
 } from '../src/pixel.ts';
 import {
+  packSpriteAtlas,
   packMultiSpriteAtlas,
   registerMultiAtlasOnStage,
   type AtlasInputItem,
 } from '../src/atlas.ts';
+import { bakePixelDualGridSheet } from '../src/tilemap.ts';
 import * as THREE from 'three';
 import { renderHdCharacterCell, KRAFTEERS_PRESETS } from '../src/hd3d.ts';
 import { createThreeBaker, registerThreeAtlasOnStage, type ThreeBakedItem } from '../src/three.ts';
@@ -254,4 +256,40 @@ test('v0.6.0 Three.js baker packAtlas({ width, maxHeight }) paginates cleanly ac
   assert.equal(pageCounts['creatures'], 2);
   assert.equal(pageCounts['creatures_normal'], 2);
   baker.dispose();
+});
+
+test('v0.6.1 packSpriteAtlas & bakePixelDualGridSheet extrude edge & corner texels into gutters cleanly', () => {
+  const red = new Uint8ClampedArray(16 * 16 * 4);
+  const blue = new Uint8ClampedArray(16 * 16 * 4);
+  for (let i = 0; i < 256; i++) {
+    red[i * 4] = 220; red[i * 4 + 1] = 40; red[i * 4 + 2] = 60; red[i * 4 + 3] = 255;
+    blue[i * 4] = 30; blue[i * 4 + 1] = 90; blue[i * 4 + 2] = 240; blue[i * 4 + 3] = 255;
+  }
+  const packed = packSpriteAtlas(
+    [
+      { id: 'red', width: 16, height: 16, rgba: red },
+      { id: 'blue', width: 16, height: 16, rgba: blue },
+    ],
+    { extrude: 2 },
+  );
+  const rf = packed.frames.red;
+  const bf = packed.frames.blue;
+  // 2px gutter outside red's top-left corner and right edge must hold red's exact edge pixel, while blue's left gutter holds blue's pixel
+  const rCornerOff = ((rf.y - 2) * packed.width + (rf.x - 2)) * 4;
+  const rRightOff = (rf.y * packed.width + (rf.x + rf.w + 1)) * 4;
+  const bLeftOff = (bf.y * packed.width + (bf.x - 2)) * 4;
+  assert.deepEqual(Array.from(packed.rgba.subarray(rCornerOff, rCornerOff + 4)), [220, 40, 60, 255]);
+  assert.deepEqual(Array.from(packed.rgba.subarray(rRightOff, rRightOff + 4)), [220, 40, 60, 255]);
+  assert.deepEqual(Array.from(packed.rgba.subarray(bLeftOff, bLeftOff + 4)), [30, 90, 240, 255]);
+
+  const dg = bakePixelDualGridSheet({ id: 'meadow_dg', tileSize: 16, baseColor: '#5c9e47', extrude: 2 });
+  assert.equal(dg.width, 4 * 20);
+  assert.equal(dg.height, 4 * 20);
+  const f15 = dg.frames[15];
+  const inOff = (f15.y * dg.width + f15.x) * 4;
+  const exOff = ((f15.y - 2) * dg.width + (f15.x - 2)) * 4;
+  assert.deepEqual(
+    Array.from(dg.rgba.subarray(exOff, exOff + 4)),
+    Array.from(dg.rgba.subarray(inOff, inOff + 4)),
+  );
 });
