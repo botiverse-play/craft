@@ -1,5 +1,5 @@
 // High-Resolution Smooth Pre-Rendered 3D & 2:1 Isometric Baker (`@holtjs/craft/hd3d`).
-// Renders vibrant Krafteers: Tomb Defenders / Clash-style smooth shaded 3D sprites with 3x3 SSAA anti-aliasing,
+// Renders vibrant saturated 2:1 isometric smooth shaded 3D sprites with 3x3 SSAA anti-aliasing,
 // exact analytical surface normals, Blinn-Phong + hemisphere lighting, soft ground AO shadow, and smooth dark ink outlines.
 // 100% pure ES2022 TypeScript — zero Three.js, zero WebGL/Chromium, zero external dependencies.
 
@@ -222,7 +222,7 @@ function resolveMaterialRgb(matId: number, palette: readonly MaterialDef[], base
   return { rgb: [148, 163, 184], emissive: false };
 }
 
-// Key sunlight & view vectors for Krafteers-style saturated pre-rendered 3D shading
+// Key sunlight & view vectors for saturated pre-rendered saturated pre-rendered 3D shading
 const SUN_DIR = (() => {
   const x = -0.46, y = 0.75, z = 0.48;
   const l = Math.hypot(x, y, z);
@@ -350,7 +350,7 @@ function rasterizeSmoothHd(
         const ndotv = Math.max(0, nx * vx + ny * vy + nz * vz);
         const rim = ((1 - ndotv) ** 3) * 0.14 * Math.max(0, ny + 0.3);
 
-        // Warm golden sunlight in lit areas, rich cool indigo-plum in shadows (saturated Krafteers look!)
+        // Warm golden sunlight in lit areas, rich cool indigo-plum in shadows (saturated warm-sun / cool-shadow ramp)
         const shadowR = albedo[0] * 0.46 + 10;
         const shadowG = albedo[1] * 0.44 + 8;
         const shadowB = Math.min(255, albedo[2] * 0.54 + 22);
@@ -441,7 +441,7 @@ function rasterizeSmoothHd(
       let g = baseG[k];
       let b = baseB[k];
 
-      // 1. Internal group/depth crease darkening (subtle smooth comic/Krafteers crease)
+      // 1. Internal group/depth crease darkening (subtle smooth stylized depth crease)
       if (cov > 0.6 && ow > 0) {
         let crease = 0;
         const myTau = topTau[k];
@@ -987,10 +987,10 @@ export function bakeHdDualGridSheet(spec: HdDualGridSpec): HdBakedTileset {
   };
 }
 
-// ---- Krafteers: Tomb Defenders Smooth Saturated 2:1 Isometric 3D Presets ----
+// ---- Smooth Saturated 2:1 Isometric Smooth Saturated 2:1 Isometric 3D Presets ----
 
-const KRAFTEERS_EXPLORER: RigCustomBodySpec = {
-  id: 'craft:krafteers:explorer',
+const HD_ISO_EXPLORER: RigCustomBodySpec = {
+  id: 'craft:hd-iso:explorer',
   name: 'Tomb Explorer',
   base: 'A',
   category: 'character',
@@ -1037,8 +1037,8 @@ const KRAFTEERS_EXPLORER: RigCustomBodySpec = {
   ],
 };
 
-const KRAFTEERS_TOMB_MUMMY: RigCustomBodySpec = {
-  id: 'craft:krafteers:tomb-mummy',
+const HD_ISO_TOMB_MUMMY: RigCustomBodySpec = {
+  id: 'craft:hd-iso:tomb-mummy',
   name: 'Cursed Tomb Guardian',
   base: 'A',
   category: 'character',
@@ -1084,7 +1084,7 @@ const KRAFTEERS_TOMB_MUMMY: RigCustomBodySpec = {
 };
 
 const PHARAOH_OBELISK_PROP: RigDecorPropSpec = {
-  id: 'craft:krafteers:obelisk',
+  id: 'craft:hd-iso:obelisk',
   name: 'Ancient Tomb Obelisk',
   group: 'game',
   tilesW: 2,
@@ -1105,7 +1105,7 @@ const PHARAOH_OBELISK_PROP: RigDecorPropSpec = {
 };
 
 const BALLISTA_TURRET_PROP: RigDecorPropSpec = {
-  id: 'craft:krafteers:ballista',
+  id: 'craft:hd-iso:ballista',
   name: ' Twin-Arm Defense Ballista',
   group: 'game',
   tilesW: 2,
@@ -1129,7 +1129,7 @@ const BALLISTA_TURRET_PROP: RigDecorPropSpec = {
 };
 
 const FORTRESS_WALL_PROP: RigDecorPropSpec = {
-  id: 'craft:krafteers:wall',
+  id: 'craft:hd-iso:wall',
   name: 'Reinforced Bastion Wall',
   group: 'game',
   tilesW: 1,
@@ -1148,7 +1148,7 @@ const FORTRESS_WALL_PROP: RigDecorPropSpec = {
 };
 
 const STYLIZED_TREE_PROP: RigDecorPropSpec = {
-  id: 'craft:krafteers:tree',
+  id: 'craft:hd-iso:tree',
   name: 'Lush Island Canopy Tree',
   group: 'nature',
   tilesW: 1,
@@ -1167,7 +1167,7 @@ const STYLIZED_TREE_PROP: RigDecorPropSpec = {
 };
 
 const EXPLORER_PICKAXE_COSMETIC: RigCosmeticSpec = {
-  id: 'craft:krafteers:pickaxe',
+  id: 'craft:hd-iso:pickaxe',
   name: 'Golden Steel Pickaxe',
   slot: 'hand',
   socket: 'handR',
@@ -1183,7 +1183,7 @@ const EXPLORER_PICKAXE_COSMETIC: RigCosmeticSpec = {
 };
 
 const EXPLORER_TORCH_COSMETIC: RigCosmeticSpec = {
-  id: 'craft:krafteers:torch',
+  id: 'craft:hd-iso:torch',
   name: 'Expedition Brazier Torch',
   slot: 'hand',
   socket: 'handL',
@@ -1196,8 +1196,8 @@ const EXPLORER_TORCH_COSMETIC: RigCosmeticSpec = {
   ],
 };
 
-const KRAFTEERS_SWING_CLIP: RigClip = {
-  id: 'craft:krafteers:swing',
+const HD_ISO_SWING_CLIP: RigClip = {
+  id: 'craft:hd-iso:swing',
   name: 'Mine / Chop Swing',
   durationMs: 480,
   fps: 8,
@@ -1210,8 +1210,8 @@ const KRAFTEERS_SWING_CLIP: RigClip = {
   ],
 };
 
-const KRAFTEERS_SHAMBLE_CLIP: RigClip = {
-  id: 'craft:krafteers:shamble',
+const HD_ISO_SHAMBLE_CLIP: RigClip = {
+  id: 'craft:hd-iso:shamble',
   name: 'Mummy Raid Shamble',
   durationMs: 800,
   fps: 6,
@@ -1231,16 +1231,16 @@ const KRAFTEERS_SHAMBLE_CLIP: RigClip = {
   ],
 };
 
-export const KRAFTEERS_PRESETS = {
-  explorerBody: KRAFTEERS_EXPLORER,
-  tombMummyBody: KRAFTEERS_TOMB_MUMMY,
+export const HD_ISO_PRESETS = {
+  explorerBody: HD_ISO_EXPLORER,
+  tombMummyBody: HD_ISO_TOMB_MUMMY,
   cosmetics: {
     goldenPickaxe: EXPLORER_PICKAXE_COSMETIC,
     expeditionTorch: EXPLORER_TORCH_COSMETIC,
   },
   clips: {
-    swing: KRAFTEERS_SWING_CLIP,
-    shamble: KRAFTEERS_SHAMBLE_CLIP,
+    swing: HD_ISO_SWING_CLIP,
+    shamble: HD_ISO_SHAMBLE_CLIP,
   },
   props: {
     pharaohObelisk: PHARAOH_OBELISK_PROP,

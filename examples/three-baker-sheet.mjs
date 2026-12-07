@@ -6,6 +6,8 @@
 
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
@@ -19,18 +21,21 @@ const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
 
 const chromeCandidates = [
   process.env.CHROMIUM_PATH,
-  '/home/ubuntu/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',
-  '/home/ubuntu/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome',
+  path.join(os.homedir(), '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome'),
   '/usr/bin/chromium',
   '/usr/bin/google-chrome',
 ].filter(Boolean);
 const chromeBin = chromeCandidates.find((p) => fs.existsSync(p));
 
-const pwCandidates = [
-  '/home/ubuntu/.raft/agents/6d9c5fc5-5c5b-485a-9fea-d1df2345b122/scratch/pw/node_modules/playwright-core/index.mjs',
-  '/tmp/pw-holt/node_modules/playwright-core/index.mjs',
-];
-const pwEntry = pwCandidates.find((p) => fs.existsSync(p));
+let pwEntry = process.env.PLAYWRIGHT_CORE_ENTRY ?? null;
+if (!pwEntry) {
+  try {
+    pwEntry = createRequire(import.meta.url).resolve('playwright-core');
+  } catch {
+    pwEntry = null;
+  }
+}
+if (pwEntry && !fs.existsSync(pwEntry)) pwEntry = null;
 
 if (!chromeBin || !pwEntry) {
   if (outPath) {
@@ -73,7 +78,7 @@ window.__runThreeBake = () => {
   const ck = createThreeCharKit(THREE);
   const { C, TAU, at, ball, blob, box, cone, cyl, flame, log, logBetween, prism, beam, face, group, rng, mat } = kit;
 
-  // 1. Survivor (Chibi Krafteers explorer with hair cap, red bandana & right-hand tool socket)
+  // 1. Survivor (Stylized isometric explorer with hair cap, red bandana & right-hand tool socket)
   const SURVIVOR = {
     hipY: 15, pelvisY: -1, pelvisR: 7.1, pelvisH: 4.6, hipW: 4.2,
     thigh: 6.5, shin: 6, sole: 1.5, legR: 3.5, shinR: 3.2,
@@ -289,7 +294,7 @@ window.__runThreeBake = () => {
       scale: 1,
       columns: 3,
       checkerSize: 12,
-      title: 'HOLT CRAFT V0.3.0 - THREE.JS 2:1 ISO BAKER + TIGHT TRIM + NORMALS + EMISSIVE',
+      title: 'HOLT CRAFT V0.7.0 - THREE.JS 2:1 ISO BAKER + TIGHT TRIM + NORMALS + EMISSIVE',
     },
   );
 

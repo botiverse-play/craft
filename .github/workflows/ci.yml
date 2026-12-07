@@ -30,10 +30,10 @@ jobs:
         run: pnpm run pack
       - name: Run Three.js 2:1 isometric baker smoke
         run: pnpm run example:three
-      - name: Run Krafteers smooth 2:1 isometric HD 3D showcase smoke
-        run: pnpm run example:krafteers
-      - name: Run Graveyard Keeper pixel asset showcase smoke
-        run: pnpm run example:graveyard
+      - name: Run Smooth 2:1 isometric HD 3D showcase smoke
+        run: pnpm run example:hd-iso
+      - name: Run Dark-fantasy pixel asset showcase smoke
+        run: pnpm run example:pixel
       - name: Verify tarball contents
         run: (cd .pack && npm pack --dry-run)
       - name: Bundle size report

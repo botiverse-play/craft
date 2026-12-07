@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Pure-Node zero-browser Graveyard Keeper Pixel Asset Baker & 4x Contact Sheet Showcase
+// Pure-Node zero-browser Dark-Fantasy Pixel Asset Baker & 4x Contact Sheet Showcase
 // Usage:
-//   node examples/graveyard-sheet.mjs                  # fast CI smoke check
-//   node examples/graveyard-sheet.mjs --out sheet.png  # write 4x visual inspection PNG
+//   node examples/pixel-fantasy-sheet.mjs                  # fast CI smoke check
+//   node examples/pixel-fantasy-sheet.mjs --out sheet.png  # write 4x visual inspection PNG
 
 import fs from 'node:fs';
 import {
-  GRAVEYARD_PRESETS,
+  PIXEL_FANTASY_PRESETS,
   bakeDirectionalCharacterSheet,
   renderDecorPropSheet,
 } from '../.pack/dist/rig3d.js';
@@ -23,30 +23,30 @@ const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
 const t0 = performance.now();
 
 // 1. Keeper 4-dir (S/E/N/W) walk + axe chop with Iron Axe + Watchman Torch sockets!
-const keeperSheet = bakeDirectionalCharacterSheet(GRAVEYARD_PRESETS.keeperBody, {
+const keeperSheet = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.keeperBody, {
   dirs: 4,
   rows: [
     { clip: 'walk', name: 'walk' },
-    { clip: GRAVEYARD_PRESETS.clips.chop, name: 'chop' },
+    { clip: PIXEL_FANTASY_PRESETS.clips.chop, name: 'chop' },
   ],
   cosmetics: [
-    GRAVEYARD_PRESETS.cosmetics.ironAxe,
-    GRAVEYARD_PRESETS.cosmetics.blazingTorch,
+    PIXEL_FANTASY_PRESETS.cosmetics.ironAxe,
+    PIXEL_FANTASY_PRESETS.cosmetics.blazingTorch,
   ],
 });
 
 // 2. Zombie Night-Raid 4-dir shamble sheet
-const zombieSheet = bakeDirectionalCharacterSheet(GRAVEYARD_PRESETS.zombieBody, {
+const zombieSheet = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.zombieBody, {
   dirs: 4,
-  rows: [{ clip: GRAVEYARD_PRESETS.clips.shamble, name: 'shamble' }],
+  rows: [{ clip: PIXEL_FANTASY_PRESETS.clips.shamble, name: 'shamble' }],
 });
 
-// 3. 26-degree oblique pixel-art Graveyard props
-const tombstone = renderDecorPropSheet(GRAVEYARD_PRESETS.props.tombstone);
-const chest = renderDecorPropSheet(GRAVEYARD_PRESETS.props.woodenChest);
-const furnace = renderDecorPropSheet(GRAVEYARD_PRESETS.props.stoneFurnace);
-const tower = renderDecorPropSheet(GRAVEYARD_PRESETS.props.arrowTower);
-const pine = renderDecorPropSheet(GRAVEYARD_PRESETS.props.ancientPine);
+// 3. 26-degree oblique pixel-art dark-fantasy props
+const tombstone = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.tombstone);
+const chest = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.woodenChest);
+const furnace = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.stoneFurnace);
+const tower = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.arrowTower);
+const pine = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.ancientPine);
 
 // 4. Textured 16-tile Dual-Grid cobblestone & grass + 47-tile Blob wrought-iron fence
 const cobbleDg = bakePixelDualGridSheet({
@@ -94,7 +94,7 @@ const contact = renderContactSheet(
   {
     scale: 3,
     columns: 3,
-    title: 'HOLT CRAFT V0.1.0 - GRAVEYARD KEEPER PIXEL ASSET SUITE (3X)',
+    title: 'HOLT CRAFT V0.7.0 - DARK-FANTASY PIXEL ASSET SUITE (3X)',
   },
 );
 

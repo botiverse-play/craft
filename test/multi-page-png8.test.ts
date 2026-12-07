@@ -13,7 +13,7 @@ import {
 } from '../src/atlas.ts';
 import { bakePixelDualGridSheet } from '../src/tilemap.ts';
 import * as THREE from 'three';
-import { renderHdCharacterCell, KRAFTEERS_PRESETS } from '../src/hd3d.ts';
+import { renderHdCharacterCell, HD_ISO_PRESETS } from '../src/hd3d.ts';
 import { createThreeBaker, registerThreeAtlasOnStage, type ThreeBakedItem } from '../src/three.ts';
 
 function parsePngHeaderAndChunks(png: Uint8Array): { width: number; height: number; bitDepth: number; colorType: number; chunks: string[] } {
@@ -39,10 +39,10 @@ function parsePngHeaderAndChunks(png: Uint8Array): { width: number; height: numb
 
 test('v0.6.0 encodePng8Rgba quantizes 3D->2D RGBA sprites with exact alpha=0 preservation and >2.5x size reduction', () => {
   // Render a real stylized 3D->2D isometric character with 3x3 SSAA outlines and soft shading via @holtjs/craft/hd3d
-  const tree = renderHdCharacterCell(KRAFTEERS_PRESETS.explorerBody, 'walk', 0, Math.PI * 0.25, {
+  const tree = renderHdCharacterCell(HD_ISO_PRESETS.explorerBody, 'walk', 0, Math.PI * 0.25, {
     cellSize: 96,
     ss: 3,
-    cosmetics: [KRAFTEERS_PRESETS.cosmetics.goldenPickaxe, KRAFTEERS_PRESETS.cosmetics.expeditionTorch],
+    cosmetics: [HD_ISO_PRESETS.cosmetics.goldenPickaxe, HD_ISO_PRESETS.cosmetics.expeditionTorch],
   });
   const png32 = encodePngRgba(tree.width, tree.height, tree.rgba);
   const png8 = encodePng8Rgba(tree.width, tree.height, tree.rgba, 256);

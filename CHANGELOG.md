@@ -2,6 +2,12 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.7.0] - 2026-12-07
+
+### Changed
+- **Standardized Generic Preset Identifiers & Documentation**:
+  - Renamed `HD_ISO_PRESETS` ( smooth 2:1 isometric HD 3D presets in `@holtjs/craft/hd3d`, `examples/hd-iso-sheet.mjs`) and `PIXEL_FANTASY_PRESETS` (dark-fantasy pixel-art presets in `@holtjs/craft/rig3d`, `examples/pixel-fantasy-sheet.mjs`) to clean domain-neutral identifiers and self-contained algorithmic documentation.
+
 ## [0.6.1] - 2026-12-05
 
 ### Added & Fixed
@@ -57,16 +63,16 @@ All notable changes to `@holtjs/craft` are documented in this file.
   - `renderHdCharacterCell` & `bakeHdCharacterSheet`: 3×3 SSAA anti-aliased `45°/30°` 2:1 isometric character baker (`96×96` default cells) with exact analytical local-gradient surface normals, saturated Blinn-Phong + hemisphere + rim lighting, smooth Euclidean dark ink silhouette + depth-crease outlines, soft 2:1 ground AO contact shadows, and **true 3D camera-space tangent normal maps** (`normalRgba`).
   - `renderHdPropSprite` & `renderHdPropSheet`: Smooth high-resolution 1-dir / 4-dir 2:1 isometric world prop baker with paired analytical normal maps.
   - `bakeHdDualGridSheet`: Seamless hand-painted `64×64` 16-tile Oskar Stålberg Dual-Grid terrain baker with periodic fBM noise, beveled flagstones, sunlit transition lips, and smooth dark ink borders.
-  - `KRAFTEERS_PRESETS`: Ready-to-bake *Krafteers: Tomb Defenders*-style presets (`explorerBody`, `tombMummyBody`, `cosmetics.{goldenPickaxe,expeditionTorch}`, `clips.{swing,shamble}`, `props.{pharaohObelisk,ballistaTurret,fortressWall,stylizedTree}`).
-  - Added `examples/krafteers-hd-sheet.mjs` (`pnpm run example:krafteers`).
+  - `HD_ISO_PRESETS`: Ready-to-bake saturated 2:1 isometric presets (`explorerBody`, `tombMummyBody`, `cosmetics.{goldenPickaxe,expeditionTorch}`, `clips.{swing,shamble}`, `props.{pharaohObelisk,ballistaTurret,fortressWall,stylizedTree}`).
+  - Added `examples/hd-iso-sheet.mjs` (`pnpm run example:hd-iso`).
 
 ## [0.1.0] - 2026-12-04
 
 ### Added
 - Initial release of **`@holtjs/craft`** (6 zero-dependency, zero-DOM ESM subpaths):
   - `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, and pure-TS Fixed-Huffman LZ77 `encodePngRgba`.
-  - `@holtjs/craft/rig3d`: Analytical 3D→2D character, custom humanoid/monster, cosmetic, and `26°` oblique decor-prop rasterizer (~0.4 ms/frame), 9 projected 2D sockets, `bakeDirectionalCharacterSheet`, and `GRAVEYARD_PRESETS`.
+  - `@holtjs/craft/rig3d`: Analytical 3D→2D character, custom humanoid/monster, cosmetic, and `26°` oblique decor-prop rasterizer (~0.4 ms/frame), 9 projected 2D sockets, `bakeDirectionalCharacterSheet`, and `PIXEL_FANTASY_PRESETS`.
   - `@holtjs/craft/tilemap`: Textured 16-tile Oskar Stålberg Dual-Grid (`bakePixelDualGridSheet`), 47-tile Blob (`bakePixelBlob47Sheet`), and 3×3 Sobel normal-map baker (`bakeNormalMapRgba`).
   - `@holtjs/craft/atlas`: Shelf sprite & normal-map atlas packer (`packSpriteAtlas`) + `registerAtlasOnStage`.
   - `@holtjs/craft/inspect`: Nearest-neighbor checkerboard contact sheet & socket/baseline inspector (`renderContactSheet`).
-  - Bundled `skills/craft/SKILL.md`, `skills/craft/references/subpaths.md`, `llms.txt`, and `examples/graveyard-sheet.mjs`.
+  - Bundled `skills/craft/SKILL.md`, `skills/craft/references/subpaths.md`, `llms.txt`, and `examples/pixel-fantasy-sheet.mjs`.

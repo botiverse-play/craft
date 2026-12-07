@@ -259,7 +259,7 @@ export function addDeclarativePrimitives(
   }
 }
 
-/** Collect all analytical 3D primitives representing a posed Raft Deck body + optional scarf, extras & cosmetics. */
+/** Collect all analytical 3D primitives representing a posed character body + optional scarf, extras & cosmetics. */
 export function buildBodyPrimitives(
   state: RigPoseState,
   colors: RigLookColors,

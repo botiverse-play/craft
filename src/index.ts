@@ -27,7 +27,7 @@ export {
   RIG_DECOR_GROUPS,
   BUILTIN_ANIM_FRAMES,
   DEFAULT_RIG_COLORS,
-  GRAVEYARD_PRESETS,
+  PIXEL_FANTASY_PRESETS,
   quatIdentity,
   quatMul,
   quatFromEuler,

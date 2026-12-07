@@ -1,6 +1,6 @@
 {
   "name": "@holtjs/craft",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "description": "Zero-dependency smooth 2:1 isometric HD 3D sprite baker (CPU /hd3d + GPU Three.js /three with tight silhouette crop, normal & emissive maps), procedural pixel-art, 9-socket rig baker, Dual-Grid/Blob autotiler, atlas packer, and AI visual contact-sheet inspector for @holtjs/stage.",
@@ -74,8 +74,8 @@
     "pack": "node scripts/pack.mjs",
     "size": "node scripts/size.mjs",
     "example:three": "node examples/three-baker-sheet.mjs",
-    "example:krafteers": "node examples/krafteers-hd-sheet.mjs",
-    "example:graveyard": "node examples/graveyard-sheet.mjs"
+    "example:hd-iso": "node examples/hd-iso-sheet.mjs",
+    "example:pixel": "node examples/pixel-fantasy-sheet.mjs"
   },
   "devDependencies": {
     "three": "^0.187.0",
