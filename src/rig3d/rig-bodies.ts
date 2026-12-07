@@ -1,5 +1,5 @@
-// Canonical 3D skeleton proportions for all 8 Raft Deck character bodies (`engine/rig.ts`).
-// Pure zero-DOM data catalog matching `assets/otters3d/otter3d.js`.
+// Canonical 3D skeleton proportions for all 8 archetype character bodies.
+// Pure zero-DOM data catalog for procedural 3D skeletal rigs.
 import type { RigPrimitiveSpec, Vec3 } from './rig.ts';
 
 export const RIG_BODY_KEYS = ['0', 'A', 'B', 'C', 'Y', 'K', 'M', 'G'] as const;
@@ -77,7 +77,7 @@ export interface RigBodySpec {
     readonly segs?: ReadonlyArray<readonly [number, number, number, number, number?]>;
     readonly tube?: ReadonlyArray<readonly [number, number, number, number?, number?]>;
   };
-  /** Material overrides matching `otter3d.js` (`head`, `torso`, `belly`, `arm`, `leg`, `foot`, `nose`, `earIn`, `ears`, `muzzle`, `mark`). */
+  /** Material overrides per body part (`head`, `torso`, `belly`, `arm`, `leg`, `foot`, `nose`, `earIn`, `ears`, `muzzle`, `mark`). */
   readonly mats?: {
     readonly head?: number;
     readonly torso?: number;
@@ -100,7 +100,7 @@ export interface RigBodySpec {
   readonly customExtras?: readonly RigBodyAttachment[];
 }
 
-// Material IDs matching `assets/otters3d/palette.js` (1 fur, 2 cream, 11 feet, 14 yfur, 15 catNose, 16 catEarIn, 18 mWhite, 19 mFur)
+// Material IDs for built-in surface materials (1 fur, 2 cream, 11 feet, 14 yfur, 15 catNose, 16 catEarIn, 18 mWhite, 19 mFur)
 const MAT_FUR = 1;
 const MAT_CREAM = 2;
 const MAT_FEET = 11;
@@ -110,7 +110,7 @@ const MAT_CATEAR = 16;
 const MAT_MWHITE = 18;
 const MAT_MFUR = 19;
 
-/** Exact canonical proportions of all 8 Raft Deck character bodies. */
+/** Exact canonical proportions of all 8 archetype character bodies. */
 export const RIG_BODIES: Readonly<Record<RigBodyKey, RigBodySpec>> = {
   '0': {
     key: '0',

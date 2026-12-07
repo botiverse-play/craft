@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Pure-Node Zero-Three.js Krafteers: Tomb Defenders Smooth 2:1 Isometric HD 3D Asset Baker Showcase
+// Pure-Node Zero-Three.js Smooth Saturated 2:1 Isometric HD 3D Asset Baker Showcase
 // Usage:
-//   node examples/krafteers-hd-sheet.mjs                  # fast CI smoke check
-//   node examples/krafteers-hd-sheet.mjs --out sheet.png  # write 1x native HD visual inspection PNG
+//   node examples/hd-iso-sheet.mjs                  # fast CI smoke check
+//   node examples/hd-iso-sheet.mjs --out sheet.png  # write 1x native HD visual inspection PNG
 
 import fs from 'node:fs';
 import {
-  KRAFTEERS_PRESETS,
+  HD_ISO_PRESETS,
   bakeHdCharacterSheet,
   bakeHdDualGridSheet,
   renderHdPropSheet,
@@ -20,42 +20,42 @@ const outPath = outIdx >= 0 ? args[outIdx + 1] : null;
 const t0 = performance.now();
 
 // 1. Tomb Explorer 4-dir 2:1 isometric (45°/135°/225°/315°) walk + swing with Golden Pickaxe & Expedition Torch!
-const explorerWalk = bakeHdCharacterSheet(KRAFTEERS_PRESETS.explorerBody, {
+const explorerWalk = bakeHdCharacterSheet(HD_ISO_PRESETS.explorerBody, {
   cellSize: 96,
   ss: 3,
   dirs: 4,
   rows: [{ clip: 'walk', name: 'walk' }],
   cosmetics: [
-    KRAFTEERS_PRESETS.cosmetics.goldenPickaxe,
-    KRAFTEERS_PRESETS.cosmetics.expeditionTorch,
+    HD_ISO_PRESETS.cosmetics.goldenPickaxe,
+    HD_ISO_PRESETS.cosmetics.expeditionTorch,
   ],
   bakeNormals: true,
 });
 
-const explorerSwing = bakeHdCharacterSheet(KRAFTEERS_PRESETS.explorerBody, {
+const explorerSwing = bakeHdCharacterSheet(HD_ISO_PRESETS.explorerBody, {
   cellSize: 96,
   ss: 3,
   dirs: 4,
-  rows: [{ clip: KRAFTEERS_PRESETS.clips.swing, name: 'swing' }],
+  rows: [{ clip: HD_ISO_PRESETS.clips.swing, name: 'swing' }],
   cosmetics: [
-    KRAFTEERS_PRESETS.cosmetics.goldenPickaxe,
-    KRAFTEERS_PRESETS.cosmetics.expeditionTorch,
+    HD_ISO_PRESETS.cosmetics.goldenPickaxe,
+    HD_ISO_PRESETS.cosmetics.expeditionTorch,
   ],
 });
 
 // 2. Cursed Tomb Mummy 4-dir 2:1 isometric night-raid shamble
-const mummyShamble = bakeHdCharacterSheet(KRAFTEERS_PRESETS.tombMummyBody, {
+const mummyShamble = bakeHdCharacterSheet(HD_ISO_PRESETS.tombMummyBody, {
   cellSize: 96,
   ss: 3,
   dirs: 4,
-  rows: [{ clip: KRAFTEERS_PRESETS.clips.shamble, name: 'shamble' }],
+  rows: [{ clip: HD_ISO_PRESETS.clips.shamble, name: 'shamble' }],
 });
 
 // 3. Smooth saturated 2:1 isometric 3D fortress & tomb props (with 3x3 SSAA + smooth dark ink outlines!)
-const obelisk = renderHdPropSheet(KRAFTEERS_PRESETS.props.pharaohObelisk, { resolutionScale: 2.25, ss: 3 });
-const ballista = renderHdPropSheet(KRAFTEERS_PRESETS.props.ballistaTurret, { resolutionScale: 2.25, ss: 3 });
-const wall = renderHdPropSheet(KRAFTEERS_PRESETS.props.fortressWall, { resolutionScale: 2.25, ss: 3 });
-const tree = renderHdPropSheet(KRAFTEERS_PRESETS.props.stylizedTree, { resolutionScale: 2.25, ss: 3 });
+const obelisk = renderHdPropSheet(HD_ISO_PRESETS.props.pharaohObelisk, { resolutionScale: 2.25, ss: 3 });
+const ballista = renderHdPropSheet(HD_ISO_PRESETS.props.ballistaTurret, { resolutionScale: 2.25, ss: 3 });
+const wall = renderHdPropSheet(HD_ISO_PRESETS.props.fortressWall, { resolutionScale: 2.25, ss: 3 });
+const tree = renderHdPropSheet(HD_ISO_PRESETS.props.stylizedTree, { resolutionScale: 2.25, ss: 3 });
 
 // 4. Smooth painted 64x64 16-tile Dual-Grid island turf & ancient tomb flagstones
 const grassHd = bakeHdDualGridSheet({
@@ -94,7 +94,7 @@ const contact = renderContactSheet(
     scale: 1,
     columns: 3,
     checkerSize: 12,
-    title: 'HOLT CRAFT V0.2.0 - KRAFTEERS SMOOTH 2:1 ISOMETRIC HD 3D SUITE (1X NATIVE)',
+    title: 'HOLT CRAFT V0.7.0 - SMOOTH 2:1 ISOMETRIC HD 3D SUITE (1X NATIVE)',
   },
 );
 

@@ -17,8 +17,8 @@ AI coding agents write great game logic, physics, and shaders — yet struggle w
 `@holtjs/craft` (`0` forced runtime dependencies; `@holtjs/stage` runtime stays pure `57 kB` 0-dep!) gives agents **three complementary baking pipelines** sharing one unified `@holtjs/stage` atlas contract:
 
 - **`@holtjs/craft/three`** (`10.0 kB` gz — **GPU Three.js 2:1 Isometric Mesh, Rig & GLB Baker**, optional `three` peer): Orthographic `45°/30°` rig matching `@holtjs/stage/projection` (`Camera25D`) 1:1, procedural `createThreeKit` (`box`, `cyl`, `cone`, `ball`, `limb`, `blob`, `sblob`, `tube`, `blade`, `frond`, `flame`, `log`, `torus`, `prism`, `beam`, `bar`, `face`, `icon`) & `createThreeCharKit` (`humanoid`, 2-bone leg IK `solveLeg`, `gait`, `handAnchor`), **automatic tight alpha silhouette cropping** (`~50–75%` smaller atlases while shifting `ax/ay` & `anchors` in exact lockstep), **camera-space GPU normal maps**, and **self-lit emissive glow masks + `emissiveCenter`** for night-time flames/lanterns!
-- **`@holtjs/craft/hd3d`** (`19.3 kB` gz — **Pure-CPU Zero-Three.js Smooth 2:1 Isometric HD 3D Baker**): 3×3 SSAA anti-aliased analytical raytracer with exact surface normals, smooth dark ink outlines, soft ground AO shadows, **true 3D camera-space normal maps**, seamless painted `64×64` Dual-Grid terrain (`bakeHdDualGridSheet`), and `KRAFTEERS_PRESETS` — runs in pure Node with zero browser/GPU.
-- **`@holtjs/craft/rig3d` + `/tilemap` + `/pixel`** (`33.2 kB` gz — **Crisp Pixel Art & Autotiles**): ~0.4 ms/frame pixel 3D→2D character/prop baker with 9 projected sockets (`GRAVEYARD_PRESETS`), textured 16-tile Dual-Grid & 47-tile Blob wall/fence sheets, `PixelCanvas`, and pure-TS compressed `encodePngRgba`.
+- **`@holtjs/craft/hd3d`** (`19.3 kB` gz — **Pure-CPU Zero-Three.js Smooth 2:1 Isometric HD 3D Baker**): 3×3 SSAA anti-aliased analytical raytracer with exact surface normals, smooth dark ink outlines, soft ground AO shadows, **true 3D camera-space normal maps**, seamless painted `64×64` Dual-Grid terrain (`bakeHdDualGridSheet`), and `HD_ISO_PRESETS` — runs in pure Node with zero browser/GPU.
+- **`@holtjs/craft/rig3d` + `/tilemap` + `/pixel`** (`33.2 kB` gz — **Crisp Pixel Art & Autotiles**): ~0.4 ms/frame pixel 3D→2D character/prop baker with 9 projected sockets (`PIXEL_FANTASY_PRESETS`), textured 16-tile Dual-Grid & 47-tile Blob wall/fence sheets, `PixelCanvas`, and pure-TS compressed `encodePngRgba`.
 - **`@holtjs/craft/atlas` + `/inspect`** (`6.6 kB` gz): Shelf sprite/normal/emissive atlas packer (`packSpriteAtlas`, `registerAtlasOnStage`, `registerThreeAtlasOnStage`) + checkerboard visual QA contact sheet (`renderContactSheet`).
 
 ## Install
@@ -62,16 +62,16 @@ baker.dispose();
 ## Quick Start — Zero-Browser Pure-CPU HD 3D (`@holtjs/craft/hd3d`)
 
 ```ts
-import { KRAFTEERS_PRESETS, bakeHdCharacterSheet, bakeHdDualGridSheet, renderHdPropSheet } from '@holtjs/craft/hd3d';
+import { HD_ISO_PRESETS, bakeHdCharacterSheet, bakeHdDualGridSheet, renderHdPropSheet } from '@holtjs/craft/hd3d';
 
-const explorer = bakeHdCharacterSheet(KRAFTEERS_PRESETS.explorerBody, {
+const explorer = bakeHdCharacterSheet(HD_ISO_PRESETS.explorerBody, {
   cellSize: 96,
   ss: 3,
   dirs: 4,
-  cosmetics: [KRAFTEERS_PRESETS.cosmetics.goldenPickaxe, KRAFTEERS_PRESETS.cosmetics.expeditionTorch],
+  cosmetics: [HD_ISO_PRESETS.cosmetics.goldenPickaxe, HD_ISO_PRESETS.cosmetics.expeditionTorch],
   bakeNormals: true,
 });
-const ballista = renderHdPropSheet(KRAFTEERS_PRESETS.props.ballistaTurret, { resolutionScale: 2.25, ss: 3 });
+const ballista = renderHdPropSheet(HD_ISO_PRESETS.props.ballistaTurret, { resolutionScale: 2.25, ss: 3 });
 const turf = bakeHdDualGridSheet({ id: 'turf', tileSize: 64, baseColor: '#22c55e', accentColor: '#86efac', style: 'grass' });
 ```
 

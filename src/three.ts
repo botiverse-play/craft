@@ -1387,7 +1387,7 @@ export function registerThreeAtlasOnStage(
 
 // ---- Reusable Three.js Modelling Kit (`createThreeKit`) & Character Rig Kit (`createThreeCharKit`) ----
 
-/** Saturated Krafteers-inspired material color palette (warm woods, lush greens, cool stones, glowing fire/gold). */
+/** Saturated saturated stylized material color palette (warm woods, lush greens, cool stones, glowing fire/gold). */
 export const THREE_CRAFT_PALETTE = {
   wood: 0xa56c3c, woodDark: 0x74482a, woodDeep: 0x4c2f1c, woodLight: 0xc89256, woodPale: 0xe6c084,
   bark: 0x8a5c3a, barkDark: 0x60402a, barkGrey: 0x8d7b66, barkGreyDark: 0x6c5d4e,

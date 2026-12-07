@@ -76,7 +76,7 @@ export type RigEyeMode = (typeof RIG_EYE_MODES)[number];
 export const RIG_EASE_MODES = ['linear', 'easeInOut', 'easeOut', 'step'] as const;
 export type RigEaseMode = (typeof RIG_EASE_MODES)[number];
 
-/** Shared projection constants matching `assets/otters3d/otter3d.js` (`makeCamera(32, 13, 29)`). */
+/** Shared projection constants for the 32x32 orthographic sprite cell (`elev = 13°`, `ground = 29`). */
 export const RIG_MODEL_SCALE = 0.93;
 export const RIG_CELL_SIZE = 32;
 export const RIG_CAMERA_ELEV_DEG = 13;
@@ -370,7 +370,7 @@ function resolveBodySpec(bodyOrKey: RigBodyKey | RigBodySpec): RigBodySpec {
   return typeof bodyOrKey === 'string' ? (RIG_BODIES[bodyOrKey] ?? RIG_BODIES.B) : bodyOrKey;
 }
 
-/** Build a fresh rest-pose skeleton state for any built-in or mod-contributed Raft Deck character body. */
+/** Build a fresh rest-pose skeleton state for any built-in or mod-contributed character body. */
 export function createRigState(bodyOrKey: RigBodyKey | RigBodySpec, yaw = 0): RigPoseState {
   const B = resolveBodySpec(bodyOrKey);
   const mk = (pos: Vec3, quat: Quat = quatIdentity(), scale: Vec3 = [1, 1, 1]): RigBoneTransform => ({
@@ -431,7 +431,7 @@ export function updateRigMatrices(state: RigPoseState): void {
   }
 }
 
-/** Aim an arm bone (`armL` or `armR`) toward a chest-space target point, matching `otter3d.js` `reach()`. */
+/** Aim an arm bone (`armL` or `armR`) toward a chest-space target point, via 2-bone analytical arm reach. */
 export function reachArm(state: RigPoseState, side: 'armL' | 'armR', target: Vec3, stretch = true): void {
   const bone = state.bones[side];
   bone.quat = aimLimbQuat(bone.pos, target);
@@ -517,7 +517,7 @@ export function getBodySockets(bodyOrKey: RigBodyKey | RigBodySpec): Readonly<Re
   };
 }
 
-/** Project a 3D world-space point into Deck's 32x32 sprite cell (`elev = 13°`, `ground = 29`). */
+/** Project a 3D world-space point into a 32x32 orthographic sprite cell (`elev = 13°`, `ground = 29`). */
 export function projectWorldPoint2D(worldPt: Vec3): ProjectedPoint2D {
   const wx = worldPt[0];
   const wy = worldPt[1];

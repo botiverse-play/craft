@@ -1,13 +1,13 @@
 ---
 name: craft
-description: Procedurally bake smooth 2:1 isometric 3D sprites via Three.js (@holtjs/craft/three with tight silhouette crop, GPU normal maps & night emissive glow masks) OR zero-Three.js CPU raytracing (@holtjs/craft/hd3d), crisp Graveyard Keeper pixel-art (@holtjs/craft/rig3d), Dual-Grid & Blob47 autotiles, packed atlases, and visual QA contact sheets for @holtjs/stage.
+description: Procedurally bake smooth 2:1 isometric 3D sprites via Three.js (@holtjs/craft/three with tight silhouette crop, GPU normal maps & night emissive glow masks) OR zero-Three.js CPU raytracing (@holtjs/craft/hd3d), crisp dark-fantasy pixel-art (@holtjs/craft/rig3d), Dual-Grid & Blob47 autotiles, packed atlases, and visual QA contact sheets for @holtjs/stage.
 ---
 
 # Smooth 2:1 Isometric Three.js, CPU HD 3D & Pixel Asset Baking with `@holtjs/craft`
 
 Use `@holtjs/craft` whenever an AI coding agent or developer needs **frame-coherent game art** for `@holtjs/stage` while keeping the `@holtjs/stage` runtime **100% zero-dependency**:
 - **Three.js 2:1 Isometric Mesh, Equipment & GLB Baker (`@holtjs/craft/three`)**: Full polygon / `LatheGeometry` / `ExtrudeGeometry` / `.glb` turntable baker matching `Camera25D` (`45°/30°`), procedural `createThreeKit` & `createThreeCharKit` (2-bone leg IK + `handSocket` / 2×2 `handBasisSocket`), **zero-clipping 3D Z-holdout equipment baking** (`baker.bakeEquipment` with per-clip `grip` callbacks), **tight silhouette cropping** (`~50–85%` smaller atlases with zero anchor drift), **camera-space GPU normal maps**, and **self-lit emissive glow masks** (`emissiveCenter`).
-- **Zero-Browser Pure-CPU Smooth HD 3D (`@holtjs/craft/hd3d`)**: 3×3 SSAA anti-aliased analytical raytracer with dark ink outlines, true 3D camera-space normal maps, painted `64×64` Dual-Grid terrain, and `KRAFTEERS_PRESETS` — runs anywhere in Node with zero GPU/browser.
+- **Zero-Browser Pure-CPU Smooth HD 3D (`@holtjs/craft/hd3d`)**: 3×3 SSAA anti-aliased analytical raytracer with dark ink outlines, true 3D camera-space normal maps, painted `64×64` Dual-Grid terrain, and `HD_ISO_PRESETS` — runs anywhere in Node with zero GPU/browser.
 - **Crisp Low-Res Pixel Art (`@holtjs/craft/rig3d` + `/tilemap` + `/pixel`)**: `32×32` characters, `26°` oblique props, 9 projected sockets, 4-shade crescent lighting, colored 1px outlines, and textured Dual-Grid / Blob47 tiles.
 
 For the complete exported symbol list across all 8 subpaths, see [references/subpaths.md](references/subpaths.md).
@@ -24,9 +24,9 @@ pnpm add -D three
 |---|---|---|
 | `@holtjs/craft` | Full barrel (`Craft` namespace + all subpaths) | Yes |
 | `@holtjs/craft/three` | Three.js `45°/30°` 2:1 isometric mesh/rig/GLB baker, `createThreeKit`, `createThreeCharKit`, tight alpha trim, GPU normal & emissive atlases (`three` optional peer) | Yes |
-| `@holtjs/craft/hd3d` | Pure-CPU `45°/30°` 2:1 isometric 3×3 SSAA HD 3D characters, props, painted Dual-Grid terrain, true 3D normal maps & `KRAFTEERS_PRESETS` | Yes |
+| `@holtjs/craft/hd3d` | Pure-CPU `45°/30°` 2:1 isometric 3×3 SSAA HD 3D characters, props, painted Dual-Grid terrain, true 3D normal maps & `HD_ISO_PRESETS` | Yes |
 | `@holtjs/craft/pixel` | `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS compressed `encodePngRgba` | Yes |
-| `@holtjs/craft/rig3d` | Crisp pixel 3D→2D character/humanoid/monster/prop raycaster (~0.4ms/frame), 9 projected sockets, `GRAVEYARD_PRESETS` | Yes |
+| `@holtjs/craft/rig3d` | Crisp pixel 3D→2D character/humanoid/monster/prop raycaster (~0.4ms/frame), 9 projected sockets, `PIXEL_FANTASY_PRESETS` | Yes |
 | `@holtjs/craft/tilemap` | Textured pixel 16-tile Dual-Grid (`bakePixelDualGridSheet`), 47-tile Blob (`bakePixelBlob47Sheet`), 3×3 Sobel `bakeNormalMapRgba` | Yes |
 | `@holtjs/craft/atlas` | Shelf `packSpriteAtlas` & one-line `registerAtlasOnStage` | Yes |
 | `@holtjs/craft/inspect` | `renderContactSheet` — `1×` native HD or `4×` pixel checkerboard + `3×5` bitmap labels + socket/baseline visual QA PNG | Yes |
@@ -62,12 +62,12 @@ baker.dispose();
 ## 3. Bake Zero-Browser Pure-CPU HD 3D (`@holtjs/craft/hd3d`) & Pixel Art (`@holtjs/craft/rig3d`)
 
 ```ts
-import { KRAFTEERS_PRESETS, bakeHdCharacterSheet, bakeHdDualGridSheet } from '@holtjs/craft/hd3d';
-import { GRAVEYARD_PRESETS, bakeDirectionalCharacterSheet } from '@holtjs/craft/rig3d';
+import { HD_ISO_PRESETS, bakeHdCharacterSheet, bakeHdDualGridSheet } from '@holtjs/craft/hd3d';
+import { PIXEL_FANTASY_PRESETS, bakeDirectionalCharacterSheet } from '@holtjs/craft/rig3d';
 
-const explorerHd = bakeHdCharacterSheet(KRAFTEERS_PRESETS.explorerBody, { cellSize: 96, ss: 3, dirs: 4, bakeNormals: true });
+const explorerHd = bakeHdCharacterSheet(HD_ISO_PRESETS.explorerBody, { cellSize: 96, ss: 3, dirs: 4, bakeNormals: true });
 const turfHd = bakeHdDualGridSheet({ id: 'turf', tileSize: 64, baseColor: '#22c55e', style: 'grass' });
-const keeperPx = bakeDirectionalCharacterSheet(GRAVEYARD_PRESETS.keeperBody, { dirs: 4 });
+const keeperPx = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.keeperBody, { dirs: 4 });
 ```
 
 ## 4. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)

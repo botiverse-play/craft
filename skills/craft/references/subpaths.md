@@ -1,6 +1,6 @@
 # `@holtjs/craft` Subpath API Reference
 
-All symbols verified against `src/*.ts` (`@holtjs/craft@0.3.0`, 8 subpaths, 0 forced runtime dependencies).
+All symbols verified against `src/*.ts` (`@holtjs/craft@0.7.0`, 8 subpaths, 0 forced runtime dependencies).
 
 ## `@holtjs/craft` (Barrel)
 - Default & named `Craft` namespace + all exports from `./hd3d`, `./three`, `./pixel`, `./rig3d`, `./tilemap`, `./atlas`, and `./inspect`.
@@ -16,14 +16,14 @@ All symbols verified against `src/*.ts` (`@holtjs/craft@0.3.0`, 8 subpaths, 0 fo
 - Character Bakers: `renderHdCharacterCell(bodyOrCustom, animOrClip, frame?, yawRad?, opts?)` -> `HdRenderedCell` (`{ width, height, rgba, normalRgba }`), `bakeHdCharacterSheet(bodyOrCustom, opts?)` -> `HdBakedCharacterSheet`
 - Prop Bakers: `renderHdPropSprite(spec, dir4?, opts?)` -> `HdRenderedCell`, `renderHdPropSheet(spec, opts?)`
 - Smooth Painted Terrain Baker: `bakeHdDualGridSheet(spec)` -> `HdBakedTileset` (`64x64` default seamless 16-tile Dual-Grid + normal map)
-- Presets: `KRAFTEERS_PRESETS` (`explorerBody`, `tombMummyBody`, `cosmetics.{goldenPickaxe,expeditionTorch}`, `clips.{swing,shamble}`, `props.{pharaohObelisk,ballistaTurret,fortressWall,stylizedTree}`)
+- Presets: `HD_ISO_PRESETS` (`explorerBody`, `tombMummyBody`, `cosmetics.{goldenPickaxe,expeditionTorch}`, `clips.{swing,shamble}`, `props.{pharaohObelisk,ballistaTurret,fortressWall,stylizedTree}`)
 
 ## `@holtjs/craft/pixel`
 - Color & Ramps: `parseHexRgb(hex)`, `rgbToHex(rgb)`, `mixRgb(a, b, t)`, `derivePixelRamp(hexOrRgb)`, `derivePaletteVariants(baseHex, count?)`
 - `PixelCanvas`, `compilePixelGrid(spec, opts?)`, `encodePngRgba(width, height, rgba)` (pure-TS Fixed-Huffman LZ77 PNG encoder)
 
 ## `@holtjs/craft/rig3d` (Crisp Pixel 3D→2D & Socket Baker)
-- `bakeDirectionalCharacterSheet`, `GRAVEYARD_PRESETS`, `RIG_BODIES`, `createRigState`, `projectAllSockets2D`, `renderRigPose`, `renderDecorPropSprite`, `renderDecorPropSheet`, `validateRig*`
+- `bakeDirectionalCharacterSheet`, `PIXEL_FANTASY_PRESETS`, `RIG_BODIES`, `createRigState`, `projectAllSockets2D`, `renderRigPose`, `renderDecorPropSprite`, `renderDecorPropSheet`, `validateRig*`
 
 ## `@holtjs/craft/tilemap`
 - `computeDualGridMask`, `computeBlob47Index`, `BLOB47_CANONICAL_MASKS`, `bakePixelDualGridSheet`, `bakePixelBlob47Sheet`, `bakeNormalMapRgba`

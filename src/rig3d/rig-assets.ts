@@ -34,7 +34,7 @@ export interface RigPrimitiveSpec {
   readonly pos: Vec3;
   readonly size: Vec3; // ellipsoid: [rx,ry,rz]; box: half-extents [hx,hy,hz]; cone: [r,h,r]; capsule: [r,len,r]; torus: [majorR,tubeR,1]
   readonly rot?: Vec3; // Euler XYZ radians
-  readonly color: string; // hex '#rrggbb' -> auto-derived into Deck 4-shade pixel ramp!
+  readonly color: string; // hex '#rrggbb' -> auto-derived into 4-shade pixel ramp!
   readonly shade?: 'ramp' | 'flat'; // 'ramp' uses 2D crescent + selective outline; 'flat' uses fixed color
   readonly outline?: boolean; // default true
   readonly group?: number; // outline group override (default cosmetic group)

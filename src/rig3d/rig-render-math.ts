@@ -56,7 +56,7 @@ export function parseHexRgb(hex: string): Rgb {
   ];
 }
 
-/** Auto-derive a Deck-style 4-shade pixel ramp `[light, base, shade, outline]` from any base `#rrggbb` color. */
+/** Auto-derive a 4-shade pixel ramp `[light, base, shade, outline]` from any base `#rrggbb` color. */
 export function derivePixelRamp(hex: string): Ramp4 {
   const base = parseHexRgb(hex);
   const light = mixRgb(base, [255, 250, 232], 0.34);
@@ -103,7 +103,7 @@ export const GRP = {
   cosmetic: 24,
 } as const;
 
-// ---- Exact Per-Body Eye Stamps (matching `assets/otters3d/pixelate.js`) ----
+// ---- Exact Per-Body Eye Stamps (for 32x32 sprite post-processing) ----
 
 export interface EyeStampDef {
   readonly front: readonly string[];

@@ -188,11 +188,11 @@ export function bakeDirectionalCharacterSheet(
   };
 }
 
-// ---- Ready-to-Use Graveyard Keeper / Dark-Fantasy Pixel-Art Presets ----
+// ---- Ready-to-Use Dark-Fantasy Pixel-Art Presets ----
 
 const KEEPER_BODY_SPEC: RigCustomBodySpec = {
-  id: 'craft:graveyard:keeper',
-  name: 'Graveyard Keeper',
+  id: 'craft:fantasy:warden',
+  name: 'Lantern Warden',
   base: 'A',
   category: 'character',
   head: { c: [0, 6.9, 0.3], r: [8.8, 7.6, 8.0], sq: 2.5 },
@@ -237,7 +237,7 @@ const KEEPER_BODY_SPEC: RigCustomBodySpec = {
 };
 
 const ZOMBIE_BODY_SPEC: RigCustomBodySpec = {
-  id: 'craft:graveyard:zombie',
+  id: 'craft:fantasy:zombie',
   name: 'Risen Zombie',
   base: 'A',
   category: 'character',
@@ -391,7 +391,7 @@ const STONE_FURNACE_PROP: RigDecorPropSpec = {
 
 const ARROW_TOWER_PROP: RigDecorPropSpec = {
   id: 'craft:prop:arrow-tower',
-  name: 'Graveyard Watch Arrow Tower',
+  name: 'Watchtower Arrow Turret',
   group: 'game',
   tilesW: 2,
   tilesD: 2,
@@ -432,7 +432,7 @@ const ANCIENT_PINE_PROP: RigDecorPropSpec = {
   ],
 };
 
-export const GRAVEYARD_PRESETS = {
+export const PIXEL_FANTASY_PRESETS = {
   keeperBody: KEEPER_BODY_SPEC,
   zombieBody: ZOMBIE_BODY_SPEC,
   cosmetics: {

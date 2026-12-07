@@ -3,7 +3,7 @@
 //
 // Core math, skeleton kinematics & 13° orthographic projection live in `./rig-core.ts`;
 // body specs live in `./rig-bodies.ts`; plugin cosmetics/clips/validators live in `./rig-assets.ts`.
-// This module provides built-in Deck animation pose evaluation and re-exports the full public Rig API
+// This module provides built-in procedural animation pose evaluation and re-exports the full public Rig API
 // with zero circular imports (`rig-bodies -> rig-core -> rig-assets -> rig`).
 import {
   RIG_DUO_VIEW,
@@ -81,7 +81,7 @@ export {
   type ProjectedSocket2D,
 } from './rig-core.ts';
 
-// ---- Built-in Animation Pose Evaluator (matches `assets/otters3d/otter3d.js`) ----
+// ---- Built-in Animation Pose Evaluator (16-direction procedural pose evaluator) ----
 
 export const BUILTIN_ANIM_FRAMES: Readonly<Record<string, { readonly frames: number; readonly dirs: number }>> = {
   idle: { frames: 6, dirs: 16 },
@@ -116,7 +116,7 @@ export const BUILTIN_ANIM_FRAMES: Readonly<Record<string, { readonly frames: num
   duoFloat: { frames: 2, dirs: 2 },
 };
 
-/** Evaluate any built-in Deck animation at `(bodyOrKey, anim, frame, dir16)` to get exact 3D bone transforms & sockets. */
+/** Evaluate any built-in procedural animation at `(bodyOrKey, anim, frame, dir16)` to get exact 3D bone transforms & sockets. */
 export function evaluateBuiltinPose(
   bodyOrKey: RigBodyKey | RigBodySpec,
   anim: string,
@@ -390,7 +390,7 @@ export function evaluateBuiltinPose(
     reachArm(state, 'armR', [-1.6, -0.4, z]);
     if (F > 0) state.eyeMode = 'happy';
   } else if (anim === 'duoHug' || anim === 'duoBoop') {
-    // Two-person side-view poses matching `assets/otters3d/otter3d.js` (`duoPose`):
+    // Two-person side-view poses for two-character side-view interaction (`duoPose`):
     // partner sits to the right (`s = 1`, `dir16 < 8`) or left (`s = -1`), turned 3/4 toward partner (`yaw = ±RIG_DUO_VIEW*pi/8`).
     const s = (dir16 & 15) < 8 ? 1 : -1;
     const ya = s * (Math.PI / 2 - Math.abs(yaw));

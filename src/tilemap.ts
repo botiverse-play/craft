@@ -291,7 +291,7 @@ export function bakePixelDualGridSheet(spec: PixelDualGridSpec): BakedPixelTiles
 }
 
 /**
- * Bake a 47-tile (`8x6` grid) Blob autotile spritesheet for stone graveyard walls, wrought-iron fences,
+ * Bake a 47-tile (`8x6` grid) Blob autotile spritesheet for stone masonry walls, wrought-iron fences,
  * or wooden palisades with top cap highlights, front-face masonry, and paired normal map.
  */
 export function bakePixelBlob47Sheet(spec: PixelBlob47Spec): BakedPixelTileset {

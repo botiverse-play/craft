@@ -1,6 +1,6 @@
 // Pure-TypeScript 3D -> 2D Pixel Character & Cosmetic Rasterizer (`engine/rig-render.ts`).
 // Zero DOM, zero Three.js, zero Phaser — runs in ~0.4 ms/frame on CPU with analytical raycasting,
-// supersampling, Deck's authentic 2D crescent shading, per-body eye stamps, and selective colored outlines.
+// supersampling, 2D connected-patch crescent shading, per-body eye stamps, and selective colored outlines.
 
 import {
   BUILTIN_ANIM_FRAMES,
@@ -77,7 +77,7 @@ export interface CompiledRigStrip {
   readonly rgba: Uint8ClampedArray;
 }
 
-// ---- Material Ramps & Color Derivation (matching `looks.js` & `palette.js`) ----
+// ---- Material Ramps & Color Derivation (for 4-shade color ramps) ----
 
 export const DEFAULT_RIG_COLORS: RigLookColors = {
   fur: { fur: [138, 90, 59], shade: [107, 67, 41] },
@@ -139,7 +139,7 @@ function buildPaletteTable(colors: RigLookColors): MaterialDef[] {
   return table;
 }
 
-// ---- Rasterizer + Deck Pixelate Post-Processing (`shade2d`, `stampEyes`, inner lines, silhouette outline) ----
+// ---- Rasterizer + Pixel Post-Processing (`shade2d`, `stampEyes`, inner lines, silhouette outline) ----
 
 function rasterizePrimitives(
   prims: readonly RenderPrim[],
@@ -216,7 +216,7 @@ function rasterizePrimitives(
     }
   }
 
-  // Downsample ss x ss -> nw x nh using weighted material voting (identical to `pixelate.js`)
+  // Downsample ss x ss -> nw x nh using weighted material voting (weighted supersample material voting)
   const pxCount = nw * nh;
   const mat = new Uint8Array(pxCount);
   const grp = new Uint8Array(pxCount);
@@ -265,7 +265,7 @@ function rasterizePrimitives(
       const k = y * nw + x;
       mat[k] = best;
       grp[k] = gBest;
-      // Convert frontness tau into pixelate.js depth units (smaller = nearer, 4 units per px)
+      // Convert frontness tau into quantized depth units (smaller = nearer, 4 units per px)
       dep[k] = (60 - bestTau) * 4;
     }
   }
@@ -301,7 +301,7 @@ function rasterizePrimitives(
     stampRigEyes(nw, nh, mat, band, grp, dep, opts.eyes, opts.eyeMode ?? 'open');
   }
 
-  // 2D connected-patch crescent shading (`pixelate.js` `shade2d`)
+  // 2D connected-patch crescent shading (`shade2d`)
   shade2dRig(nw, nh, mat, band, grp, dep, palette, !!opts.eyes?.seams);
 
   // Fill base RGBA colors

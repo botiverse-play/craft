@@ -12,7 +12,7 @@ import {
   rgbToHex,
 } from '../src/pixel.ts';
 import {
-  GRAVEYARD_PRESETS,
+  PIXEL_FANTASY_PRESETS,
   bakeDirectionalCharacterSheet,
   compileCustomBodySpec,
   createRigState,
@@ -34,7 +34,7 @@ import {
 } from '../src/tilemap.ts';
 import { packSpriteAtlas, registerAtlasOnStage } from '../src/atlas.ts';
 import {
-  KRAFTEERS_PRESETS,
+  HD_ISO_PRESETS,
   bakeHdCharacterSheet,
   bakeHdDualGridSheet,
   renderHdCharacterCell,
@@ -104,15 +104,15 @@ describe('@holtjs/craft/pixel', () => {
 });
 
 describe('@holtjs/craft/rig3d', () => {
-  it('projects 9 canonical sockets with front/back occlusion and bakes Graveyard Keeper humanoid & zombie sheets', () => {
-    const keeper = compileCustomBodySpec(GRAVEYARD_PRESETS.keeperBody);
+  it('projects 9 canonical sockets with front/back occlusion and bakes dark-fantasy warden & zombie sheets', () => {
+    const keeper = compileCustomBodySpec(PIXEL_FANTASY_PRESETS.keeperBody);
     const frontState = createRigState(keeper, 0);
     const sockets = projectAllSockets2D(frontState);
     assert.equal(sockets.back.behind, true);
     assert.equal(sockets.headTop.behind, false);
 
     const cell = renderRigPose(frontState, {
-      cosmetics: [GRAVEYARD_PRESETS.cosmetics.ironAxe, GRAVEYARD_PRESETS.cosmetics.blazingTorch],
+      cosmetics: [PIXEL_FANTASY_PRESETS.cosmetics.ironAxe, PIXEL_FANTASY_PRESETS.cosmetics.blazingTorch],
     });
     assert.equal(cell.width, 32);
     assert.equal(cell.height, 32);
@@ -120,27 +120,27 @@ describe('@holtjs/craft/rig3d', () => {
     for (let i = 3; i < cell.rgba.length; i += 4) if (cell.rgba[i] > 0) opaqueCount++;
     assert.ok(opaqueCount > 180, `expected rich character silhouette, got ${opaqueCount} px`);
 
-    const sheet = bakeDirectionalCharacterSheet(GRAVEYARD_PRESETS.keeperBody, {
+    const sheet = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.keeperBody, {
       dirs: 4,
       rows: [
         { clip: 'walk', name: 'walk' },
-        { clip: GRAVEYARD_PRESETS.clips.chop, name: 'chop' },
+        { clip: PIXEL_FANTASY_PRESETS.clips.chop, name: 'chop' },
       ],
-      cosmetics: [GRAVEYARD_PRESETS.cosmetics.ironAxe],
+      cosmetics: [PIXEL_FANTASY_PRESETS.cosmetics.ironAxe],
     });
     assert.equal(sheet.rowCount, 8);
     assert.ok(sheet.frames.length >= 32);
     assert.ok(sheet.normalRgba && sheet.normalRgba.length === sheet.rgba.length);
   });
 
-  it('validates custom specs and bakes 26-degree oblique Graveyard Keeper props', () => {
-    assert.equal(validateRigCustomBody(GRAVEYARD_PRESETS.keeperBody).ok, true);
-    assert.equal(validateRigCustomBody(GRAVEYARD_PRESETS.zombieBody).ok, true);
-    assert.equal(validateRigCosmetic(GRAVEYARD_PRESETS.cosmetics.ironAxe).ok, true);
-    assert.equal(validateRigClip(GRAVEYARD_PRESETS.clips.chop).ok, true);
-    assert.equal(validateRigDecorProp(GRAVEYARD_PRESETS.props.tombstone).ok, true);
+  it('validates custom specs and bakes 26-degree oblique dark-fantasy oblique props', () => {
+    assert.equal(validateRigCustomBody(PIXEL_FANTASY_PRESETS.keeperBody).ok, true);
+    assert.equal(validateRigCustomBody(PIXEL_FANTASY_PRESETS.zombieBody).ok, true);
+    assert.equal(validateRigCosmetic(PIXEL_FANTASY_PRESETS.cosmetics.ironAxe).ok, true);
+    assert.equal(validateRigClip(PIXEL_FANTASY_PRESETS.clips.chop).ok, true);
+    assert.equal(validateRigDecorProp(PIXEL_FANTASY_PRESETS.props.tombstone).ok, true);
 
-    const tomb = renderDecorPropSheet(GRAVEYARD_PRESETS.props.tombstone);
+    const tomb = renderDecorPropSheet(PIXEL_FANTASY_PRESETS.props.tombstone);
     assert.equal(tomb.width, 32 * 4);
     assert.equal(tomb.height, 40);
   });
@@ -153,7 +153,7 @@ describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
     assert.ok(computeBlob47Index(true, true, true, false, false, false, false, false) >= 0);
 
     const cobble = bakePixelDualGridSheet({
-      id: 'graveyard_cobble',
+      id: 'ancient_cobble',
       tileSize: 24,
       baseColor: '#64748b',
       style: 'cobble',
@@ -222,10 +222,10 @@ describe('@holtjs/craft/tilemap, ./atlas & ./inspect', () => {
 
 describe('@holtjs/craft/hd3d', () => {
   it('bakes smooth 2:1 isometric 3x3 SSAA HD characters, defense turrets, and seamless painted Dual-Grid terrain', () => {
-    const cell = renderHdCharacterCell(KRAFTEERS_PRESETS.explorerBody, 'walk', 0, Math.PI * 0.25, {
+    const cell = renderHdCharacterCell(HD_ISO_PRESETS.explorerBody, 'walk', 0, Math.PI * 0.25, {
       cellSize: 80,
       ss: 3,
-      cosmetics: [KRAFTEERS_PRESETS.cosmetics.goldenPickaxe, KRAFTEERS_PRESETS.cosmetics.expeditionTorch],
+      cosmetics: [HD_ISO_PRESETS.cosmetics.goldenPickaxe, HD_ISO_PRESETS.cosmetics.expeditionTorch],
     });
     assert.equal(cell.width, 80);
     assert.equal(cell.height, 80);
@@ -240,18 +240,18 @@ describe('@holtjs/craft/hd3d', () => {
     assert.ok(fullOpaque > 600, `expected substantial HD character body, got ${fullOpaque} opaque px`);
     assert.ok(smoothEdge > 150, `expected smooth anti-aliased edge + soft ground AO shadow, got ${smoothEdge} semi-transparent px`);
 
-    const mummySheet = bakeHdCharacterSheet(KRAFTEERS_PRESETS.tombMummyBody, {
+    const mummySheet = bakeHdCharacterSheet(HD_ISO_PRESETS.tombMummyBody, {
       cellSize: 64,
       ss: 2,
       dirs: 4,
-      rows: [{ clip: KRAFTEERS_PRESETS.clips.shamble, name: 'shamble' }],
+      rows: [{ clip: HD_ISO_PRESETS.clips.shamble, name: 'shamble' }],
       bakeNormals: true,
     });
     assert.equal(mummySheet.rowCount, 4);
     assert.equal(mummySheet.height, 64 * 4);
     assert.ok(mummySheet.normalRgba && mummySheet.normalRgba.length === mummySheet.rgba.length);
 
-    const ballista = renderHdPropSheet(KRAFTEERS_PRESETS.props.ballistaTurret, {
+    const ballista = renderHdPropSheet(HD_ISO_PRESETS.props.ballistaTurret, {
       resolutionScale: 2.0,
       ss: 2,
     });
@@ -259,7 +259,7 @@ describe('@holtjs/craft/hd3d', () => {
     assert.equal(ballista.width, ballista.frameW * 4);
 
     const grassHd = bakeHdDualGridSheet({
-      id: 'krafteers_grass',
+      id: 'meadow_grass',
       tileSize: 48,
       baseColor: '#22c55e',
       accentColor: '#86efac',

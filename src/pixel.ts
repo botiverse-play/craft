@@ -64,7 +64,7 @@ export function rgbToHex(rgb: Rgb): string {
 
 /**
  * Derive a 4-shade pixel-art color ramp `[light, base, shade, outline]` with warm sunlight shift
- * in highlights and cool slate-plum shift in shadows & outlines (Graveyard Keeper / Eastward style).
+ * in highlights and cool slate-plum shift in shadows & outlines (warm-highlight / cool-shadow pixel-art ramp).
  */
 export function derivePixelRamp(hexOrRgb: string | Rgb): Ramp4 {
   const base = typeof hexOrRgb === 'string' ? parseHexRgb(hexOrRgb) : hexOrRgb;
