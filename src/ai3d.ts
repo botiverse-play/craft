@@ -806,8 +806,8 @@ function appendSkinnedEllipsoid(
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      // Outward CCW winding
-      acc.indices.push(a, b, c, b, d, c);
+      // Outward CCW winding: (c - a) x (b - a) points along outward normal (+ux, +uy, +uz)
+      acc.indices.push(a, c, b, b, c, d);
     }
   }
 }
@@ -894,7 +894,8 @@ function appendSkinnedTaperedCapsuleY(
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      acc.indices.push(a, c, b, b, c, d);
+      // Outward CCW winding: (b - a) x (c - a) = b_vec x axis = +r_vec (outward radial normal)
+      acc.indices.push(a, b, c, b, d, c);
     }
   }
 }
@@ -972,13 +973,76 @@ function compileSkinnedCharacterGlb(
     if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
   }
 
+  // Bake discrete linear vertex colors into an embedded 4x4-padded sRGB PNG palette `baseColorTexture` + cell-center `TEXCOORD_0`
+  // so generated `.glb` characters render crisp, zero-bleed matte swatches in Blender, Three.js, QuickLook, and `@holtjs/stage`!
+  const swatchMap = new Map<number, number>();
+  const swatchSrgb: number[] = [];
+  const vertSwatch = new Uint16Array(vCount);
+  for (let i = 0; i < vCount; i++) {
+    const lr = Math.max(0, Math.min(1, acc.colors[i * 4] ?? 1));
+    const lg = Math.max(0, Math.min(1, acc.colors[i * 4 + 1] ?? 1));
+    const lb = Math.max(0, Math.min(1, acc.colors[i * 4 + 2] ?? 1));
+    const r8 = Math.max(0, Math.min(255, Math.round(Math.pow(lr, 1 / 2.2) * 255)));
+    const g8 = Math.max(0, Math.min(255, Math.round(Math.pow(lg, 1 / 2.2) * 255)));
+    const b8 = Math.max(0, Math.min(255, Math.round(Math.pow(lb, 1 / 2.2) * 255)));
+    const key = ((r8 << 16) | (g8 << 8) | b8) >>> 0;
+    let sIdx = swatchMap.get(key);
+    if (sIdx === undefined) {
+      sIdx = swatchMap.size;
+      swatchMap.set(key, sIdx);
+      swatchSrgb.push(r8, g8, b8);
+    }
+    vertSwatch[i] = sIdx;
+  }
+  const palCols = Math.max(2, Math.ceil(Math.sqrt(Math.max(1, swatchMap.size))));
+  const palRows = Math.max(2, Math.ceil(Math.max(1, swatchMap.size) / palCols));
+  const palCell = 4;
+  const palW = palCols * palCell;
+  const palH = palRows * palCell;
+  const palRgba = new Uint8Array(palW * palH * 4);
+  palRgba.fill(255);
+  for (let s = 0; s < swatchMap.size; s++) {
+    const gx = s % palCols;
+    const gy = (s / palCols) | 0;
+    const r8 = swatchSrgb[s * 3]!;
+    const g8 = swatchSrgb[s * 3 + 1]!;
+    const b8 = swatchSrgb[s * 3 + 2]!;
+    for (let dy = 0; dy < palCell; dy++) {
+      for (let dx = 0; dx < palCell; dx++) {
+        const dst = ((gy * palCell + dy) * palW + (gx * palCell + dx)) * 4;
+        palRgba[dst] = r8;
+        palRgba[dst + 1] = g8;
+        palRgba[dst + 2] = b8;
+        palRgba[dst + 3] = 255;
+      }
+    }
+  }
+  const paletteUvs = new Float32Array(vCount * 2);
+  for (let i = 0; i < vCount; i++) {
+    const s = vertSwatch[i]!;
+    const gx = s % palCols;
+    const gy = (s / palCols) | 0;
+    paletteUvs[i * 2] = (gx * palCell + 2.0) / palW;
+    paletteUvs[i * 2 + 1] = (gy * palCell + 2.0) / palH;
+  }
+  const palPng = encodePngRgba(palW, palH, palRgba);
+  const palPad = (4 - (palPng.byteLength & 3)) & 3;
+  const palBvIdx = bufferViews.length;
+  bufferViews.push({
+    buffer: 0,
+    byteOffset: byteLen,
+    byteLength: palPng.byteLength,
+  });
+  chunks.push(palPng);
+  if (palPad > 0) chunks.push(new Uint8Array(palPad));
+  byteLen += palPng.byteLength + palPad;
+
   const posAcc = pushTyped(new Float32Array(acc.positions), 5126, vCount, 'VEC3', 34962, {
     min: [minX, minY, minZ],
     max: [maxX, maxY, maxZ],
   });
   const normAcc = pushTyped(new Float32Array(acc.normals), 5126, vCount, 'VEC3', 34962);
-  const uvAcc = pushTyped(new Float32Array(acc.uvs), 5126, vCount, 'VEC2', 34962);
-  const colAcc = pushTyped(new Float32Array(acc.colors), 5126, vCount, 'VEC4', 34962);
+  const uvAcc = pushTyped(paletteUvs, 5126, vCount, 'VEC2', 34962);
   const jntAcc = pushTyped(new Uint16Array(acc.joints), 5123, vCount, 'VEC4', 34962);
   const wgtAcc = pushTyped(new Float32Array(acc.weights), 5126, vCount, 'VEC4', 34962);
   const idxAcc = pushTyped(new Uint32Array(acc.indices), 5125, idxCount, 'SCALAR', 34963);
@@ -1084,7 +1148,6 @@ function compileSkinnedCharacterGlb(
               POSITION: posAcc,
               NORMAL: normAcc,
               TEXCOORD_0: uvAcc,
-              COLOR_0: colAcc,
               JOINTS_0: jntAcc,
               WEIGHTS_0: wgtAcc,
             },
@@ -1094,16 +1157,20 @@ function compileSkinnedCharacterGlb(
         ],
       },
     ],
+    images: [{ bufferView: palBvIdx, mimeType: 'image/png' }],
+    samplers: [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }],
+    textures: [{ sampler: 0, source: 0 }],
     materials: [
       {
         name: `${characterName}_CozyClayMat`,
         pbrMetallicRoughness: {
           baseColorFactor: [1, 1, 1, 1],
-          metallicFactor: 0.04,
+          baseColorTexture: { index: 0 },
+          metallicFactor: 0.02,
           roughnessFactor: roughness,
         },
         extensions: {
-          KHR_materials_specular: { specularFactor: 0.35 },
+          KHR_materials_specular: { specularFactor: 0.25 },
         },
       },
     ],

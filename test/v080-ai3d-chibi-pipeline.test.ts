@@ -118,6 +118,39 @@ test('v0.8.0 @holtjs/craft/ai3d: createCozyChibiVillagerGlb & createStylizedQuad
   assert.ok(Math.abs(vRep.boundsMin[1] - 0) < 1e-3, `villager shoes must touch y=0, got ${vRep.boundsMin[1]}`);
   assert.ok(Math.abs(vRep.size[1] - 1.35) < 1e-2, `villager height must normalize to 1.35m, got ${vRep.size[1]}`);
   assert.ok(vRep.triangleCount > 400, `expected smooth rounded chibi mesh > 400 tris, got ${vRep.triangleCount}`);
+  // Verify embedded PNG palette `baseColorTexture` is present in JSON chunk
+  const jsonLen = new DataView(villagerGlb.buffer, villagerGlb.byteOffset, villagerGlb.byteLength).getUint32(12, true);
+  const vJson = JSON.parse(Buffer.from(villagerGlb.subarray(20, 20 + jsonLen)).toString('utf8'));
+  assert.equal(vJson.images?.[0]?.mimeType, 'image/png');
+  assert.equal(vJson.materials?.[0]?.pbrMetallicRoughness?.baseColorTexture?.index, 0);
+
+  // Verify 100% outward-facing CCW triangle winding (`cross(p1 - p0, p2 - p0) . avgNormal > 0`)!
+  const binOff = 20 + jsonLen + 8;
+  const binSlice = villagerGlb.subarray(binOff);
+  const posBv = vJson.bufferViews[vJson.accessors[vJson.meshes[0].primitives[0].attributes.POSITION].bufferView];
+  const nrmBv = vJson.bufferViews[vJson.accessors[vJson.meshes[0].primitives[0].attributes.NORMAL].bufferView];
+  const idxBv = vJson.bufferViews[vJson.accessors[vJson.meshes[0].primitives[0].indices].bufferView];
+  const posF = new Float32Array(binSlice.buffer, binSlice.byteOffset + posBv.byteOffset, posBv.byteLength / 4);
+  const nrmF = new Float32Array(binSlice.buffer, binSlice.byteOffset + nrmBv.byteOffset, nrmBv.byteLength / 4);
+  const idxU = new Uint32Array(binSlice.buffer, binSlice.byteOffset + idxBv.byteOffset, idxBv.byteLength / 4);
+  let nonDegenerate = 0;
+  let outward = 0;
+  for (let t = 0; t + 2 < idxU.length; t += 3) {
+    const i0 = idxU[t]!, i1 = idxU[t + 1]!, i2 = idxU[t + 2]!;
+    const e1x = posF[i1 * 3]! - posF[i0 * 3]!, e1y = posF[i1 * 3 + 1]! - posF[i0 * 3 + 1]!, e1z = posF[i1 * 3 + 2]! - posF[i0 * 3 + 2]!;
+    const e2x = posF[i2 * 3]! - posF[i0 * 3]!, e2y = posF[i2 * 3 + 1]! - posF[i0 * 3 + 1]!, e2z = posF[i2 * 3 + 2]! - posF[i0 * 3 + 2]!;
+    const cx = e1y * e2z - e1z * e2y;
+    const cy = e1z * e2x - e1x * e2z;
+    const cz = e1x * e2y - e1y * e2x;
+    const area2 = Math.hypot(cx, cy, cz);
+    if (area2 < 1e-7) continue;
+    nonDegenerate++;
+    const nx = nrmF[i0 * 3]! + nrmF[i1 * 3]! + nrmF[i2 * 3]!;
+    const ny = nrmF[i0 * 3 + 1]! + nrmF[i1 * 3 + 1]! + nrmF[i2 * 3 + 1]!;
+    const nz = nrmF[i0 * 3 + 2]! + nrmF[i1 * 3 + 2]! + nrmF[i2 * 3 + 2]!;
+    if (cx * nx + cy * ny + cz * nz > 0) outward++;
+  }
+  assert.equal(outward, nonDegenerate, `all ${nonDegenerate} non-degenerate triangles must have outward CCW winding`);
 
   const wolfGlb = createStylizedQuadrupedGlb({
     name: 'TimberWolf',

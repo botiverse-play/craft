@@ -2,6 +2,12 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.8.1] - 2026-12-08
+
+### Fixed
+- **Embedded sRGB Palette Atlas Texture (`baseColorTexture`) in Procedural Skinned `.glb` Generators (`@holtjs/craft/ai3d`)**:
+  - `createCozyChibiVillagerGlb` and `createStylizedQuadrupedGlb` now bake discrete part colors into an embedded `4×4`-padded sRGB PNG `baseColorTexture` with exact cell-center `TEXCOORD_0` coordinates instead of vertex-only `COLOR_0`, ensuring zero-bleed matte swatches across Blender, Three.js, QuickLook, and `@holtjs/stage`.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
