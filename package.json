@@ -1,6 +1,6 @@
 {
   "name": "@holtjs/craft",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "description": "Zero-dependency smooth 2:1 isometric HD 3D sprite baker (CPU /hd3d + GPU Three.js /three with tight silhouette crop, normal & emissive maps), procedural pixel-art, 9-socket rig baker, Dual-Grid/Blob autotiler, atlas packer, and AI visual contact-sheet inspector for @holtjs/stage.",
@@ -48,7 +48,8 @@
     "./rig3d": "./src/rig3d.ts",
     "./tilemap": "./src/tilemap.ts",
     "./atlas": "./src/atlas.ts",
-    "./inspect": "./src/inspect.ts"
+    "./inspect": "./src/inspect.ts",
+    "./ai3d": "./src/ai3d.ts"
   },
   "peerDependencies": {
     "three": ">=0.160.0"

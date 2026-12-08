@@ -3,7 +3,8 @@
 > Zero-dependency smooth 2:1 isometric 3D sprite baker (CPU `/hd3d` + GPU Three.js `/three` with tight silhouette crop, camera-space normal maps & night emissive glow masks), procedural pixel-art engine, 9-socket rig baker, Dual-Grid/Blob tileset generator, atlas packer, and AI visual contact-sheet inspector in pure TypeScript.
 
 ## Subpaths
-- `@holtjs/craft`: Full barrel (`Craft` namespace + all 8 subpaths).
+- `@holtjs/craft`: Full barrel (`Craft` namespace + all 9 subpaths).
+- `@holtjs/craft/ai3d`: End-to-end reference image / prompt -> stylized cozy-island-chibi (`2.1:1` rounded head-to-body ratio) & quadruped auto-rigged `.glb` pipeline (`STYLE_PRESETS_3D`, `buildStylized3DPrompt`, `prepareReferenceImageFor3D`, `extractReferenceImagePalette`, `createTripo3DClient`, `runStylizedCharacterPipeline3D`, `inspectGlbBytes3D`, `normalizeGlbBytes3D`, `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`, and `@botiverse/oar` `designChibiCharacterWithOar` + `createAi3dMcpTools`).
 - `@holtjs/craft/three`: GPU / Headless-WebGL2 Three.js `45°/30°` 2:1 isometric mesh, character, 3D Z-holdout equipment & GLB baker (`createThreeBaker`, `bakeEquipment`, `createThreeKit`, `createThreeCharKit`, `handBasisSocket`, `trimRenderedSprite`, `registerThreeAtlasOnStage`, tight silhouette crop + GPU normal maps + emissive glow masks; `three` optional peer).
 - `@holtjs/craft/hd3d`: Pure-CPU zero-Three.js smooth `45°/30°` 2:1 isometric 3x3 SSAA 3D character, prop & painted Dual-Grid terrain baker (`renderHdCharacterCell`, `bakeHdCharacterSheet`, `renderHdPropSheet`, `bakeHdDualGridSheet`, `HD_ISO_PRESETS`).
 - `@holtjs/craft/pixel`: `PixelCanvas`, `derivePixelRamp`, `derivePaletteVariants`, `compilePixelGrid`, pure-TS compressed `encodePngRgba`.
