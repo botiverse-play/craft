@@ -109,6 +109,7 @@ export {
 export * from './tilemap.ts';
 export * from './atlas.ts';
 export * from './inspect.ts';
+export * from './ai3d.ts';
 
 import * as Hd3dNs from './hd3d.ts';
 import * as ThreeNs from './three.ts';
@@ -117,6 +118,7 @@ import * as Rig3dNs from './rig3d.ts';
 import * as TilemapNs from './tilemap.ts';
 import * as AtlasNs from './atlas.ts';
 import * as InspectNs from './inspect.ts';
+import * as Ai3dNs from './ai3d.ts';
 
 export const Craft = {
   ...Hd3dNs,
@@ -126,6 +128,7 @@ export const Craft = {
   ...TilemapNs,
   ...AtlasNs,
   ...InspectNs,
+  ...Ai3dNs,
 };
 
 export default Craft;
