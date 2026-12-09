@@ -234,10 +234,10 @@ function buildSynthetic3x4NativeInteractionsFixture() {
   return { W, H, refRgba, bodyLayers, makeFaceLayersForHeadBox };
 }
 
-test('v0.12.0 Interactions API aspect-ratio framing, alpha < 16 noise floor & zero-backdrop-word prompts', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.0');
+test('v0.12.0 Interactions API aspect-ratio framing, alpha < 20 noise floor & zero-backdrop-word prompts', () => {
+  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
   assert.equal(GEMINI_INTERACTIONS_API_REVISION_25D, '2026-05-20');
-  assert.equal(NATIVE_ALPHA_NOISE_FLOOR_25D, 16);
+  assert.equal(NATIVE_ALPHA_NOISE_FLOOR_25D, 20);
   assert.equal(PORTRAIT_EXTENDED_LAYERS_25D.length, 19);
 
   // 864x1152 is exact 3:4 -> `3:4` at `2K`, zero padding
@@ -262,12 +262,12 @@ test('v0.12.0 Interactions API aspect-ratio framing, alpha < 16 noise floor & ze
   assert.ok(Math.abs(sqNorm[0] - 0.125) < 1e-6);
   assert.ok(Math.abs(sqNorm[2] - 0.875) < 1e-6);
 
-  // Alpha < 16 noise floor zeroes transparent background noise (`1..15`) without touching real strokes
-  const noisy = new Uint8ClampedArray([200, 10, 10, 5, 120, 80, 60, 15, 90, 140, 220, 16]);
+  // Alpha < 20 noise floor zeroes transparent background noise (`1..19`) without touching real strokes
+  const noisy = new Uint8ClampedArray([200, 10, 10, 5, 120, 80, 60, 19, 90, 140, 220, 20]);
   const cleaned = zeroTransparentNoiseAlpha25D(noisy, 3, 1);
   assert.equal(cleaned[3], 0);
   assert.equal(cleaned[7], 0);
-  assert.equal(cleaned[11], 16);
+  assert.equal(cleaned[11], 20);
 
   // Prompts must NEVER mention forbidden backdrop color words ("checkerboard", "green screen", "magenta", "solid color")
   const prompts = buildInteractionsDecompositionPrompts25D({ characterHint: 'teal scarf scholar' });

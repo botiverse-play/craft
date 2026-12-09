@@ -81,7 +81,7 @@ function buildCompositeChromaSheet(
 }
 
 test('v0.10.2 @holtjs/craft/portrait25d: 2D-EDT 5px boundary despill eliminates 4:2:0 JPEG magenta outline fringes on opaque border pixels', async () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.0');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
   // Draw a dark brown anime hair circle (RGB [64, 42, 34]) with charcoal outline ([34, 24, 22]) on solid #FF00FF magenta
   const W = 80;
   const H = 80;

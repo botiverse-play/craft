@@ -2,6 +2,19 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.12.1] - 2026-12-09
+
+### Fixed & Added
+- **2D Orthographic Face-Centered Live2D Cranial Deformer (`evaluatePortraitPoseDeform25D`)**:
+  - Replaced neck-centered perspective projection (`persp = 1 / (1 - z / 2.6)`) with an orthographic face-centered cranial ellipsoid solver measured directly from `face_base`, eye centers, and mouth anchors (`faceCx`, `faceCy`, `faceRx`, `faceRy`).
+  - Eliminates vertical diagonal eye/cheek parallelogram shear on pure horizontal yaw (`dy === 0.000px` across eyes, irises, and cheeks at `±28°` yaw when `pitch = 0, roll = 0`).
+  - Scales outer `face_base` jaw follow proportionally to measured `faceRy` (`2.4%` of half-face height instead of a fixed chibi constant) and anchors pitch rotation to the upper-face dome (`nodRelief = 0` on skin, subtle upward chin foreshortening + jawline width retention, cylindrical upper-neck stem taper in `ensureNativeNeckSeamOverlap25D`), eliminating long-face chin stretching and collar float on `yaw +28°` and `pitch +18°`.
+- **Co-Registered Zero-Notch 49-Vertex Mouth Rig & `alpha < 20` Noise Floor (`synthesizeMouthVowelMorphs25D`, `buildAnatomicalMouthCleanedLayer25D`, `NATIVE_ALPHA_NOISE_FLOOR_25D = 20`)**:
+  - Inpaints any residual dark closed-mouth pixels directly on `face_base` behind the mouth, stores the artist's closed lip stroke on a transparent `2×7` base submesh (`Submesh 0`), and renders the `5×7` framed watercolor oral cavity (`Submesh 1`, collapsed to exact zero-area line at rest) cleanly on top when opening `A/I/U/E/O` vowels, eliminating downward skin-flap V-notches on `VOWEL A` and outer corner marks on `VOWEL O`/`U`.
+  - Raised default `NATIVE_ALPHA_NOISE_FLOOR_25D` from `16` to `20` to strip faint transparent-PNG border micro-noise around eyelashes and lips cleanly out of the box.
+- **12-Knob Deformer Fine-Tuning Schema & CLI `--tune` (`PortraitDeformTune25D`, `parsePortraitDeformTune25D`, `resolvePortraitDeformTune25D`)**:
+  - Added user-facing deformation multipliers (`turnScale`, `nodScale`, `rollScale`, `depthParallax`, `cheekProfile`, `jawDrop`, `mouthOpenScale`, `mouthWidthScale`, `eyeGazeScale`, `browScale`, `hairSway`, `bodyFollow`, all defaulting to `1.0`), persisted losslessly in `rig-layout.json` and `portrait25d.json` and configurable instantaneously via `craft rig-25d --repack --tune "jawDrop=0.6,depthParallax=1.15,turnScale=0.95"`.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added & Changed

@@ -3472,11 +3472,161 @@ export interface PortraitLayoutLayerEntry25D {
   readonly isNativeDecomposed?: boolean;
 }
 
+export interface PortraitDeformTune25D {
+  /** Horizontal head-turn angle & foreshortening multiplier (default `1.0` -> `21.6deg` effective anime turn at `+-30deg` pose). */
+  readonly turnScale?: number;
+  /** Vertical head-nod angle multiplier (default `1.0` -> `8.5deg` effective anime nod at `+-20deg` pose). */
+  readonly nodScale?: number;
+  /** Head roll tilt multiplier around the chin pivot (default `1.0`). */
+  readonly rollScale?: number;
+  /** 3D facial feature, ear, nose & hair stereo depth parallax multiplier (default `1.0`). */
+  readonly depthParallax?: number;
+  /** Near-skull width retention & far-cheek 3/4 profile curve multiplier on head yaw (default `1.0`). */
+  readonly cheekProfile?: number;
+  /** Outer `face_base` chin contour follow when opening vowels (`0` = locked chin, `1.0` = subtle anime chin follow). */
+  readonly jawDrop?: number;
+  /** Vowel mouth vertical opening multiplier (default `1.0`). */
+  readonly mouthOpenScale?: number;
+  /** Vowel & smile mouth horizontal width multiplier (default `1.0`). */
+  readonly mouthWidthScale?: number;
+  /** Iris/pupil & catchlight gaze travel multiplier inside sclera (default `1.0`). */
+  readonly eyeGazeScale?: number;
+  /** Eyebrow vertical expression & blink-follow travel multiplier (default `1.0`). */
+  readonly browScale?: number;
+  /** Hair, ribbon & cape spring-pendulum sway amplitude multiplier (default `1.0`). */
+  readonly hairSway?: number;
+  /** Torso breathing & upper-body yaw lean follow multiplier (default `1.0`). */
+  readonly bodyFollow?: number;
+}
+
+export type PortraitDeformTuneKey25D = keyof PortraitDeformTune25D;
+
+export const PORTRAIT_DEFORM_TUNE_KEYS_25D: readonly PortraitDeformTuneKey25D[] = [
+  'turnScale',
+  'nodScale',
+  'rollScale',
+  'depthParallax',
+  'cheekProfile',
+  'jawDrop',
+  'mouthOpenScale',
+  'mouthWidthScale',
+  'eyeGazeScale',
+  'browScale',
+  'hairSway',
+  'bodyFollow',
+] as const;
+
+export const DEFAULT_PORTRAIT_DEFORM_TUNE_25D: Readonly<Required<PortraitDeformTune25D>> = {
+  turnScale: 1.0,
+  nodScale: 1.0,
+  rollScale: 1.0,
+  depthParallax: 1.0,
+  cheekProfile: 1.0,
+  jawDrop: 1.0,
+  mouthOpenScale: 1.0,
+  mouthWidthScale: 1.0,
+  eyeGazeScale: 1.0,
+  browScale: 1.0,
+  hairSway: 1.0,
+  bodyFollow: 1.0,
+};
+
+const TUNE_KEY_ALIASES_25D: Readonly<Record<string, PortraitDeformTuneKey25D>> = {
+  turnscale: 'turnScale',
+  turn: 'turnScale',
+  yawscale: 'turnScale',
+  yaw: 'turnScale',
+  nodscale: 'nodScale',
+  nod: 'nodScale',
+  pitchscale: 'nodScale',
+  pitch: 'nodScale',
+  rollscale: 'rollScale',
+  roll: 'rollScale',
+  depthparallax: 'depthParallax',
+  depth: 'depthParallax',
+  parallax: 'depthParallax',
+  cheekprofile: 'cheekProfile',
+  cheek: 'cheekProfile',
+  faceforeshorten: 'cheekProfile',
+  jawdrop: 'jawDrop',
+  jaw: 'jawDrop',
+  mouthopenscale: 'mouthOpenScale',
+  mouthopen: 'mouthOpenScale',
+  mouthscale: 'mouthOpenScale',
+  mouthwidthscale: 'mouthWidthScale',
+  mouthwidth: 'mouthWidthScale',
+  eyegazescale: 'eyeGazeScale',
+  eyegaze: 'eyeGazeScale',
+  gaze: 'eyeGazeScale',
+  browscale: 'browScale',
+  brow: 'browScale',
+  hairsway: 'hairSway',
+  sway: 'hairSway',
+  bodyfollow: 'bodyFollow',
+  body: 'bodyFollow',
+};
+
+/**
+ * Parses compact CLI `--tune` overrides (comma- or semicolon-separated `key=value` pairs in `[0, 3]`), e.g.:
+ * `"jawDrop=0.6,depthParallax=1.15,turnScale=0.95,mouthOpenScale=1.1,hairSway=1.2"`
+ */
+export function parsePortraitDeformTune25D(specText: string): PortraitDeformTune25D {
+  const out: Partial<Record<PortraitDeformTuneKey25D, number>> = {};
+  for (const rawPart of specText.split(/[;,]/)) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq <= 0) {
+      throw new Error(`Invalid --tune "${part}" (expected "<key>=<0..3>", valid keys: ${PORTRAIT_DEFORM_TUNE_KEYS_25D.join(', ')})`);
+    }
+    const rawKey = part.slice(0, eq).trim();
+    const normKey = rawKey.toLowerCase().replace(/[-_]/g, '');
+    const canonical = TUNE_KEY_ALIASES_25D[normKey];
+    if (!canonical) {
+      throw new Error(`Unknown tuning key "${rawKey}" in --tune (valid keys: ${PORTRAIT_DEFORM_TUNE_KEYS_25D.join(', ')})`);
+    }
+    const val = Number(part.slice(eq + 1).trim());
+    if (!Number.isFinite(val) || val < 0 || val > 3) {
+      throw new Error(`Invalid value for "${canonical}" in --tune: expected a number in [0, 3], got "${part.slice(eq + 1).trim()}"`);
+    }
+    out[canonical] = Math.round(val * 10000) / 10000;
+  }
+  return out;
+}
+
+export function resolvePortraitDeformTune25D(
+  baseTune?: PortraitDeformTune25D | null,
+  overrideTune?: PortraitDeformTune25D | null,
+): Required<PortraitDeformTune25D> {
+  const pick = (k: PortraitDeformTuneKey25D): number => {
+    const ov = overrideTune?.[k];
+    if (ov !== undefined && Number.isFinite(ov)) return Math.max(0, Math.min(3, ov));
+    const bv = baseTune?.[k];
+    if (bv !== undefined && Number.isFinite(bv)) return Math.max(0, Math.min(3, bv));
+    return DEFAULT_PORTRAIT_DEFORM_TUNE_25D[k];
+  };
+  return {
+    turnScale: pick('turnScale'),
+    nodScale: pick('nodScale'),
+    rollScale: pick('rollScale'),
+    depthParallax: pick('depthParallax'),
+    cheekProfile: pick('cheekProfile'),
+    jawDrop: pick('jawDrop'),
+    mouthOpenScale: pick('mouthOpenScale'),
+    mouthWidthScale: pick('mouthWidthScale'),
+    eyeGazeScale: pick('eyeGazeScale'),
+    browScale: pick('browScale'),
+    hairSway: pick('hairSway'),
+    bodyFollow: pick('bodyFollow'),
+  };
+}
+
 export interface PortraitLayoutFile25D {
   readonly format: 'holt.portrait25d.layout.v1';
   readonly name: string;
   readonly preset: string;
   readonly apiMode?: PortraitApiMode25D;
+  readonly tune?: PortraitDeformTune25D;
   readonly chromaKeyHex?: string;
   readonly headCropBoxNorm?: readonly [number, number, number, number];
   readonly chromaOptions?: ChromaKeyOptions25D;
@@ -3811,7 +3961,7 @@ function sampleReferencePalette25D(
 }
 
 export const GEMINI_INTERACTIONS_API_REVISION_25D = '2026-05-20';
-export const NATIVE_ALPHA_NOISE_FLOOR_25D = 16;
+export const NATIVE_ALPHA_NOISE_FLOOR_25D = 20;
 
 export const INTERACTIONS_ASPECT_RATIOS_25D: ReadonlyArray<readonly [number, number]> = [
   [1, 1],
@@ -4229,17 +4379,22 @@ export function ensureNativeNeckSeamOverlap25D(
     }
 
     const fillUpEnd = colTop >= 0 ? colTop : Math.min(wantBotY, hMaxY + Math.round(headH * 0.08));
-    for (let y = wantTopY; y <= fillUpEnd; y++) {
-      const idx = (y * canvasW + x) * 4;
-      // Only add upward neck plug where covered by `headMaskFull` at rest (or when bridging an absent neck)
-      if (headMaskFull[idx + 3]! < 160 && hasNeck) continue;
-      const topFade = smoothstep(wantTopY, wantTopY + Math.max(3, headH * 0.06), y);
-      const targetA = Math.round(255 * sideAlpha * topFade);
-      if (out[idx + 3]! < targetA) {
-        out[idx] = topRgb[0];
-        out[idx + 1] = topRgb[1];
-        out[idx + 2] = topRgb[2];
-        out[idx + 3] = targetA;
+    const stemHalfW = Math.max(4, Math.round(headW * 0.185));
+    const upSideFrac = Math.abs(x - headMidX) / stemHalfW;
+    const upSideAlpha = 1 - smoothstep(0.78, 1.0, upSideFrac);
+    if (upSideAlpha > 0.01) {
+      for (let y = wantTopY; y <= fillUpEnd; y++) {
+        const idx = (y * canvasW + x) * 4;
+        // Only add upward cylindrical neck stem where covered by `headMaskFull` at rest (or when bridging an absent neck)
+        if (headMaskFull[idx + 3]! < 160 && hasNeck) continue;
+        const topFade = smoothstep(wantTopY, wantTopY + Math.max(3, headH * 0.06), y);
+        const targetA = Math.round(255 * Math.min(sideAlpha, upSideAlpha) * topFade);
+        if (out[idx + 3]! < targetA) {
+          out[idx] = topRgb[0];
+          out[idx + 1] = topRgb[1];
+          out[idx + 2] = topRgb[2];
+          out[idx + 3] = targetA;
+        }
       }
     }
 
@@ -5986,7 +6141,12 @@ export function synthesizeMouthVowelMorphs25D(
     };
   }
 
-  // Dual-Zone Studio Anatomical Mouth Rig (`21` oral-cavity verts + `14` upper-lip verts + `14` lower-lip verts = `49` verts)
+  // Co-Registered Zero-Notch Anatomical Mouth Rig (`14` rest-lip verts + `35` 5x7 framed oral-cavity verts = `49` verts):
+  // - Submesh 0 (`0..13`, 2x7 drawn FIRST): transparent-background artist closed/rest lip stroke (`Zone B` `v = 0.56..0.96`),
+  //   displaying 100% of the artist's untouched rest mouth at `open = 0` and tucking cleanly behind the opaque oral cavity when open.
+  // - Submesh 1 (`14..48`, 5x7 drawn SECOND / ON TOP): smooth framed anime oral cavity (`Zone A` `v = 0.02..0.48`),
+  //   collapsed to an exact zero-area line at `wy = midY` at rest (`0` pixels rasterized at rest, `0` folded triangles)
+  //   and expanding into a smooth continuous upper/lower lip arch across `A/I/U/E/O` with zero skin-flap V-notch!
   const vCount = 49;
   const restPositions = new Float32Array(vCount * 2);
   const uvs = new Float32Array(vCount * 2);
@@ -6004,61 +6164,46 @@ export function synthesizeMouthVowelMorphs25D(
     deformWeights[vi * 4 + 3] = vLoc;
   };
 
-  // Submesh A (`0..20`): 3x7 Oral Cavity tucked strictly behind opaque lip skin core at rest
-  const cavHalfW = spanX * 0.30;
-  const cavHalfH = spanY * 0.13;
-  const cavVLoc = [0.04, 0.24, 0.44] as const;
-  for (let r = 0; r < 3; r++) {
-    const wy = midY + (1 - r) * cavHalfH;
+  // Submesh 0 (`0..13`): 2x7 Closed/Rest Lip Line (`Zone B`: `vLoc = 0.6198 .. 0.9010`, tight `+-0.36 * spanY` band)
+  const restTopY = midY + spanY * 0.36;
+  const restBotY = midY - spanY * 0.36;
+  for (let c = 0; c < cols; c++) {
+    const tx = c / (cols - 1);
+    const wx = minX + tx * spanX;
+    setVert(c, wx, restTopY, tx, (146 - 27) / 192, 0.14);
+    setVert(cols + c, wx, restBotY, tx, (146 + 27) / 192, 0.28);
+  }
+  for (let c = 0; c < cols - 1; c++) {
+    const tl = c;
+    const tr = tl + 1;
+    const bl = cols + c;
+    const br = bl + 1;
+    tris.push(tl, bl, tr, tr, bl, br);
+  }
+
+  // Submesh 1 (`14..48`): 5x7 Framed Anime Oral Cavity (`Zone A`: `vLoc = 4/192 .. 92/192`), collapsed to `wy = midY` at rest
+  const cavRows = 5;
+  const cavBase = 14;
+  const cavRestHalfW = spanX * 0.42;
+  for (let r = 0; r < cavRows; r++) {
+    const tr = r / (cavRows - 1);
+    const vLoc = (4 + tr * 88) / 192;
     for (let c = 0; c < cols; c++) {
       const tx = c / (cols - 1);
-      const wx = midX + (tx - 0.5) * 2 * cavHalfW;
-      setVert(r * cols + c, wx, wy, 0.08 + tx * 0.84, cavVLoc[r]!, r * 0.38);
+      const signedX = (tx - 0.5) * 2;
+      const wx = midX + signedX * cavRestHalfW;
+      // Shared `jawMul = 0.22` across all 5 collapsed rows guarantees bit-identical `wy` (`0` area, `0` foldover) whenever vowels are `0`!
+      setVert(cavBase + r * cols + c, wx, midY, 0.04 + tx * 0.92, vLoc, 0.22);
     }
   }
-  for (let r = 0; r < 2; r++) {
+  for (let r = 0; r < cavRows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
-      const tl = r * cols + c;
+      const tl = cavBase + r * cols + c;
       const tr = tl + 1;
-      const bl = (r + 1) * cols + c;
+      const bl = cavBase + (r + 1) * cols + c;
       const br = bl + 1;
       tris.push(tl, bl, tr, tr, bl, br);
     }
-  }
-
-  // Submesh B1 (`21..34`): 2x7 Upper Lip Skin Flap (`Row 0` top philtrum -> `Row 1` gentle smile lip parting line)
-  const seamEps = spanY * 0.002;
-  for (let c = 0; c < cols; c++) {
-    const tx = c / (cols - 1);
-    const signedX = (tx - 0.5) * 2;
-    const smileArc = spanY * 0.065 * signedX * signedX;
-    const wx = minX + tx * spanX;
-    setVert(21 + c, wx, maxY, tx, 0.53, 0.05);
-    setVert(28 + c, wx, midY + smileArc + seamEps, tx, 0.75, 0.12);
-  }
-  for (let c = 0; c < cols - 1; c++) {
-    const tl = 21 + c;
-    const tr = tl + 1;
-    const bl = 28 + c;
-    const br = bl + 1;
-    tris.push(tl, bl, tr, tr, bl, br);
-  }
-
-  // Submesh B2 (`35..48`): 2x7 Lower Lip Skin Flap (`Row 2` gentle smile lip parting line -> `Row 3` lower chin skin)
-  for (let c = 0; c < cols; c++) {
-    const tx = c / (cols - 1);
-    const signedX = (tx - 0.5) * 2;
-    const smileArc = spanY * 0.065 * signedX * signedX;
-    const wx = minX + tx * spanX;
-    setVert(35 + c, wx, midY + smileArc - seamEps, tx, 0.75, 0.68);
-    setVert(42 + c, wx, minY, tx, 0.97, 0.76);
-  }
-  for (let c = 0; c < cols - 1; c++) {
-    const tl = 35 + c;
-    const tr = tl + 1;
-    const bl = 42 + c;
-    const br = bl + 1;
-    tris.push(tl, bl, tr, tr, bl, br);
   }
 
   const makeAnatomicalMorph = (
@@ -6069,55 +6214,64 @@ export function synthesizeMouthVowelMorphs25D(
     cavWidthMul: number,
   ): Float32Array => {
     const delta = new Float32Array(vCount * 2);
+    const isOpening = openTop + openBottom > 1e-4;
     for (let c = 0; c < cols; c++) {
       const tx = c / (cols - 1);
       const signedX = (tx - 0.5) * 2; // -1..+1
-      const arch = Math.cos(signedX * Math.PI * 0.5); // 1 at center, 0 at mouth corners
-      const softArch = Math.pow(Math.max(0, arch), 0.78);
+      const arch = Math.cos(signedX * Math.PI * 0.5); // 1 at center, 0 at corners
       const cornerW = 1 - arch * 0.65;
-      const dxLip = signedX * (widthScale - 1) * spanX * 0.44;
       const cLift = cornerLift * cornerW * spanY;
 
-      const lipTopLift = openTop * softArch * spanY;
-      const lipBotDrop = openBottom * softArch * spanY;
+      if (!isOpening) {
+        // Closed-mouth expression (e.g., `smileMorph`): curve Submesh 0 cleanly while keeping Submesh 1 collapsed at 0 height!
+        const dxSmile = signedX * (widthScale - 1) * spanX * 0.44;
+        delta[c * 2] = dxSmile;
+        delta[c * 2 + 1] = cLift;
+        delta[(cols + c) * 2] = dxSmile;
+        delta[(cols + c) * 2 + 1] = cLift;
+        for (let r = 0; r < cavRows; r++) {
+          const vi = cavBase + r * cols + c;
+          delta[vi * 2] = dxSmile * 0.84;
+          delta[vi * 2 + 1] = cLift;
+        }
+        continue;
+      }
 
-      // Upper Lip Row 0 & Row 1 (`Row 0 > Row 1` strictly preserved!)
-      delta[(21 + c) * 2] = dxLip * 0.75;
-      delta[(21 + c) * 2 + 1] = lipTopLift * 0.70 + cLift * 0.65;
-      delta[(28 + c) * 2] = dxLip;
-      delta[(28 + c) * 2 + 1] = lipTopLift + cLift;
+      // Open vowel: Submesh 0 tucks strictly inside the center of Submesh 1 so outer corner ticks never peek outside narrow 'O'/'U'
+      const restX0 = minX + tx * spanX;
+      const tuckTargetX = midX + signedX * spanX * 0.24 * widthScale * cavWidthMul;
+      const tuckHalfH = Math.min(spanY * 0.16, (openTop + openBottom) * spanY * 0.18);
+      delta[c * 2] = tuckTargetX - restX0;
+      delta[c * 2 + 1] = midY + tuckHalfH + cLift - restTopY;
+      delta[(cols + c) * 2] = tuckTargetX - restX0;
+      delta[(cols + c) * 2 + 1] = midY - tuckHalfH + cLift - restBotY;
 
-      // Lower Lip Row 2 & Row 3 (`Row 2 > Row 3` strictly preserved!)
-      delta[(35 + c) * 2] = dxLip;
-      delta[(35 + c) * 2 + 1] = -lipBotDrop + cLift;
-      delta[(42 + c) * 2] = dxLip * 0.82;
-      delta[(42 + c) * 2 + 1] = -lipBotDrop * 1.04 + cLift * 0.55;
-
-      // Oral Cavity Rows 0..2 expand cleanly behind the parted lips (`y_r0 > y_r1 > y_r2` strictly preserved!)
-      const targetCavHalfW = spanX * 0.34 * widthScale * cavWidthMul;
-      const dxCav = signedX * (targetCavHalfW - cavHalfW);
-      const yTopTarget = midY + lipTopLift * 1.06 + cLift + cavHalfH * 0.35;
-      const yBotTarget = midY - lipBotDrop * 1.06 + cLift - cavHalfH * 0.35;
-      const yMidTarget = (yTopTarget + yBotTarget) * 0.5;
-
-      delta[(0 * cols + c) * 2] = dxCav;
-      delta[(0 * cols + c) * 2 + 1] = yTopTarget - restPositions[(0 * cols + c) * 2 + 1]!;
-      delta[(1 * cols + c) * 2] = dxCav;
-      delta[(1 * cols + c) * 2 + 1] = yMidTarget - restPositions[(1 * cols + c) * 2 + 1]!;
-      delta[(2 * cols + c) * 2] = dxCav * 0.92;
-      delta[(2 * cols + c) * 2 + 1] = yBotTarget - restPositions[(2 * cols + c) * 2 + 1]!;
+      // Submesh 1 (5x7 Framed Anime Oral Cavity): smooth continuous dome arch (`0.82 + 0.18 * arch`) -> zero center V-notch!
+      const dome = 0.82 + 0.18 * arch;
+      const targetCavHalfW = spanX * 0.46 * widthScale * cavWidthMul;
+      const cavRestX = midX + signedX * cavRestHalfW;
+      const cavTargetX = midX + signedX * targetCavHalfW;
+      const yTop = midY + openTop * dome * spanY + cLift;
+      const yBot = midY - openBottom * dome * spanY + cLift;
+      for (let r = 0; r < cavRows; r++) {
+        const tr = r / (cavRows - 1);
+        const vi = cavBase + r * cols + c;
+        const yRow = yTop + (yBot - yTop) * tr;
+        delta[vi * 2] = cavTargetX - cavRestX;
+        delta[vi * 2 + 1] = yRow - midY;
+      }
     }
     return delta;
   };
 
   const vowelMorphs: Record<PortraitVowel25D, Float32Array> = {
-    A: makeAnatomicalMorph(0.98, 0.28, 0.54, 0.02, 1.02),
-    I: makeAnatomicalMorph(1.24, 0.11, 0.19, 0.11, 1.05),
-    U: makeAnatomicalMorph(0.62, 0.13, 0.24, -0.03, 0.86),
-    E: makeAnatomicalMorph(1.14, 0.19, 0.38, 0.08, 1.02),
-    O: makeAnatomicalMorph(0.76, 0.24, 0.48, -0.02, 0.94),
+    A: makeAnatomicalMorph(0.90, 0.46, 0.68, 0.02, 0.96),
+    I: makeAnatomicalMorph(1.16, 0.22, 0.30, 0.09, 1.00),
+    U: makeAnatomicalMorph(0.56, 0.22, 0.32, -0.02, 0.94),
+    E: makeAnatomicalMorph(1.06, 0.34, 0.52, 0.06, 0.98),
+    O: makeAnatomicalMorph(0.70, 0.40, 0.60, -0.02, 0.94),
   };
-  const smileMorph = makeAnatomicalMorph(1.14, 0.0, 0.0, 0.15, 1.0);
+  const smileMorph = makeAnatomicalMorph(1.12, 0.0, 0.0, 0.15, 1.0);
 
   return {
     id: 'mouth',
@@ -6470,6 +6624,7 @@ export interface PortraitPoseParams25D {
   readonly breathPhase?: number; // radians
   readonly vowels?: Partial<Readonly<Record<PortraitVowel25D, number>>>;
   readonly windX?: number;
+  readonly tune?: PortraitDeformTune25D;
 }
 
 export interface PortraitRigState25D {
@@ -6577,11 +6732,92 @@ export interface PortraitBundle25D {
   readonly leftEyeCenter: readonly [number, number];
   readonly rightEyeCenter: readonly [number, number];
   readonly scleraRadii: readonly [number, number];
+  readonly tune?: PortraitDeformTune25D;
   readonly layers: readonly PortraitLayerMesh25D[];
 }
 
+function softSqrt25D(s: number, rimSoft = 0.12): number {
+  const q = s / rimSoft;
+  const logSum = Math.max(0, q) + Math.log1p(Math.exp(-Math.abs(q)));
+  return Math.sqrt(Math.max(0, rimSoft * logSum));
+}
+
+function measureBundleAnatomicalFrame25D(bundle: PortraitBundle25D): {
+  readonly faceCx: number;
+  readonly faceCy: number;
+  readonly faceRx: number;
+  readonly faceRy: number;
+  readonly eyeCx: number;
+  readonly eyeCy: number;
+  readonly mouthCx: number;
+  readonly mouthCy: number;
+  readonly mouthSpanX: number;
+  readonly chinY: number;
+  readonly crownY: number;
+} {
+  const [pivX, pivY] = bundle.headPivot;
+  const [eyeLx, eyeLy] = bundle.leftEyeCenter;
+  const [eyeRx, eyeRy] = bundle.rightEyeCenter;
+  const eyeCx = (eyeLx + eyeRx) * 0.5;
+  const eyeCy = (eyeLy + eyeRy) * 0.5;
+  const eyeSpan = Math.max(0.06, Math.abs(eyeRx - eyeLx));
+
+  let fMinX = Infinity;
+  let fMinY = Infinity;
+  let fMaxX = -Infinity;
+  let fMaxY = -Infinity;
+  const faceLayer =
+    bundle.layers.find((l) => l.id === 'face_base') ??
+    bundle.layers.find((l) => l.role === 'skull' && l.id !== 'ears' && l.id !== 'nose');
+  if (faceLayer && faceLayer.vertexCount > 0) {
+    for (let i = 0; i < faceLayer.vertexCount; i++) {
+      const vx = faceLayer.restPositions[i * 2]!;
+      const vy = faceLayer.restPositions[i * 2 + 1]!;
+      if (vx < fMinX) fMinX = vx;
+      if (vy < fMinY) fMinY = vy;
+      if (vx > fMaxX) fMaxX = vx;
+      if (vy > fMaxY) fMaxY = vy;
+    }
+  } else {
+    fMinX = (pivX + eyeCx) * 0.5 - eyeSpan * 0.95;
+    fMaxX = (pivX + eyeCx) * 0.5 + eyeSpan * 0.95;
+    fMinY = Math.min(pivY, eyeCy - eyeSpan * 0.85);
+    fMaxY = eyeCy + eyeSpan * 0.85;
+  }
+
+  let mMinX = Infinity;
+  let mMinY = Infinity;
+  let mMaxX = -Infinity;
+  let mMaxY = -Infinity;
+  const mouthLayer = bundle.layers.find((l) => l.id === 'mouth' || l.role === 'mouth');
+  if (mouthLayer && mouthLayer.vertexCount > 0) {
+    for (let i = 0; i < mouthLayer.vertexCount; i++) {
+      const vx = mouthLayer.restPositions[i * 2]!;
+      const vy = mouthLayer.restPositions[i * 2 + 1]!;
+      if (vx < mMinX) mMinX = vx;
+      if (vy < mMinY) mMinY = vy;
+      if (vx > mMaxX) mMaxX = vx;
+      if (vy > mMaxY) mMaxY = vy;
+    }
+  }
+  const hasMouth = Number.isFinite(mMinX) && mMaxX > mMinX;
+  const mouthCx = hasMouth ? (mMinX + mMaxX) * 0.5 : eyeCx;
+  const mouthCy = hasMouth ? (mMinY + mMaxY) * 0.5 : fMinY + (eyeCy - fMinY) * 0.36;
+  const mouthSpanX = hasMouth ? Math.max(0.02, mMaxX - mMinX) : eyeSpan * 0.42;
+
+  const faceCx = ((fMinX + fMaxX) * 0.5) * 0.35 + eyeCx * 0.65;
+  const chinY = fMinY;
+  const crownY = fMaxY;
+  const faceCy = Math.max(fMinY + (fMaxY - fMinY) * 0.36, Math.min(fMinY + (fMaxY - fMinY) * 0.66, eyeCy - (eyeCy - mouthCy) * 0.38));
+  const faceRx = Math.max(0.05, Math.max(faceCx - fMinX, fMaxX - faceCx));
+  const faceRy = Math.max(0.05, Math.max(faceCy - fMinY, fMaxY - faceCy));
+
+  return { faceCx, faceCy, faceRx, faceRy, eyeCx, eyeCy, mouthCx, mouthCy, mouthSpanX, chinY, crownY };
+}
+
 /**
- * Evaluates true 3D cranial-ellipsoid + jaw perspective deformation, anti-convergence sclera-clamped
+ * Evaluates orthographic face-centered 2.5D Live2D cranial-ellipsoid deformation (`0.0px` vertical eye shear on horizontal yaw,
+ * proportion-preserving chin foreshortening on pitch, subtle `faceRy`-scaled jaw follow), anti-convergence sclera-clamped
  * binocular gaze, eyelid blink compression, 5-vowel lip-sync morphs, chest breathing & multi-strand hair inertia
  * into `outLayerPositions[layerIdx]` (`0` heap allocations when `outLayerPositions` is reused!).
  */
@@ -6591,13 +6827,21 @@ export function evaluatePortraitPoseDeform25D(
   rigState?: PortraitRigState25D | null,
   outLayerPositions?: Float32Array[],
 ): Float32Array[] {
-  const yaw = (Math.max(-35, Math.min(35, pose.yawDeg ?? 0)) * Math.PI) / 180;
-  const pitch = (Math.max(-25, Math.min(25, pose.pitchDeg ?? 0)) * Math.PI) / 180;
-  const roll = (Math.max(-18, Math.min(18, pose.rollDeg ?? 0)) * Math.PI) / 180;
+  const tune = resolvePortraitDeformTune25D(bundle.tune, pose.tune);
+  const yawDeg = Math.max(-35, Math.min(35, pose.yawDeg ?? 0));
+  const pitchDeg = Math.max(-25, Math.min(25, pose.pitchDeg ?? 0));
+  const rollDeg = Math.max(-18, Math.min(18, pose.rollDeg ?? 0));
+
+  // Normalized pose [-1..1] mapped to calibrated 2D anime orthographic surface angles (`21.6deg` turn, `8.5deg` nod)
+  const yawNorm = yawDeg / 30;
+  const pitchNorm = pitchDeg / 20;
+  const turnRad = Math.max(-0.60, Math.min(0.60, yawNorm * ((21.6 * Math.PI) / 180) * tune.turnScale));
+  const tiltRad = Math.max(-0.34, Math.min(0.34, pitchNorm * ((8.5 * Math.PI) / 180) * tune.nodScale));
+  const rollRad = Math.max(-0.45, Math.min(0.45, ((rollDeg * Math.PI) / 180) * tune.rollScale));
+
   const blinkBase = clamp01(pose.blink ?? 0);
   const blinkL = clamp01(pose.blinkLeft ?? blinkBase);
   const blinkR = clamp01(pose.blinkRight ?? blinkBase);
-  const blinkAvg = (blinkL + blinkR) * 0.5;
   const smile = clamp01(pose.smile ?? 0);
   const gazeX = Math.max(-1, Math.min(1, pose.gazeX ?? 0));
   const gazeY = Math.max(-1, Math.min(1, pose.gazeY ?? 0));
@@ -6611,23 +6855,27 @@ export function evaluatePortraitPoseDeform25D(
   const vO = clamp01(pose.vowels?.O ?? 0);
   const totalOpen = clamp01(vA * 0.95 + vO * 0.8 + vE * 0.55 + vU * 0.35 + vI * 0.25);
 
-  const cosY = Math.cos(yaw);
-  const sinY = Math.sin(yaw);
-  const cosP = Math.cos(pitch);
-  const sinP = Math.sin(pitch);
-  const cosR = Math.cos(roll);
-  const sinR = Math.sin(roll);
+  const turnCos = Math.cos(turnRad);
+  const turnSin = Math.sin(turnRad);
+  const tiltCos = Math.cos(tiltRad);
+  const tiltSin = Math.sin(tiltRad);
+  const rollCos = Math.cos(rollRad);
+  const rollSin = Math.sin(rollRad);
 
-  const [pivX, pivY] = bundle.headPivot;
+  const frame = measureBundleAnatomicalFrame25D(bundle);
+  const { faceCx, faceCy, faceRx, faceRy, eyeCy, mouthCx, mouthCy, mouthSpanX, chinY, crownY } = frame;
+  const nodCy = faceCy + 0.45 * faceRy;
+  const nodRadius = 1.45 * faceRy;
+
   const [eyeLx, eyeLy] = bundle.leftEyeCenter;
   const [eyeRx, eyeRy] = bundle.rightEyeCenter;
   const [sclRx, sclRy] = bundle.scleraRadii;
 
   // Anti-convergence binocular gaze: slight outward divergence compensation at extreme head yaw prevents cross-eye
-  const maxGazeDx = sclRx * 0.34;
-  const maxGazeDyL = sclRy * 0.30 * (1 - blinkL * 0.88);
-  const maxGazeDyR = sclRy * 0.30 * (1 - blinkR * 0.88);
-  const antiConv = Math.abs(sinY) * sclRx * 0.08;
+  const maxGazeDx = sclRx * 0.34 * tune.eyeGazeScale;
+  const maxGazeDyL = sclRy * 0.30 * (1 - blinkL * 0.88) * tune.eyeGazeScale;
+  const maxGazeDyR = sclRy * 0.30 * (1 - blinkR * 0.88) * tune.eyeGazeScale;
+  const antiConv = Math.abs(turnSin) * sclRx * 0.08 * tune.eyeGazeScale;
 
   const results: Float32Array[] = outLayerPositions ?? bundle.layers.map((l) => new Float32Array(l.vertexCount * 2));
 
@@ -6642,35 +6890,45 @@ export function evaluatePortraitPoseDeform25D(
     const rest = layer.restPositions;
     const weights = layer.deformWeights;
     const morphs = layer.vowelMorphs;
+    const eyeMorphs = layer.eyeMorphs;
+    const smileMorph = layer.smileMorph;
+    const isMouth = layer.role === 'mouth';
+    const isFaceSkin = layer.id === 'face_base' || (layer.role === 'skull' && layer.id !== 'ears' && layer.id !== 'nose');
 
     for (let v = 0; v < layer.vertexCount; v++) {
-      let x = rest[v * 2]!;
-      let y = rest[v * 2 + 1]!;
+      const rxRest = rest[v * 2]!;
+      const ryRest = rest[v * 2 + 1]!;
+      let x = rxRest;
+      let y = ryRest;
       const skullW = weights[v * 4]!;
       const jawW = weights[v * 4 + 1]!;
       const strandId = Math.round(weights[v * 4 + 2]!);
       const strandT = weights[v * 4 + 3]!;
 
-      const eyeMorphs = layer.eyeMorphs;
-      const smileMorph = layer.smileMorph;
-
-      // 1. Layer-specific local facial morphs BEFORE 3D skull rotation
+      // 1. Layer-specific local facial morphs BEFORE orthographic cranial projection
       if (morphs) {
-        x +=
+        const mdx =
           morphs.A[v * 2]! * vA +
           morphs.I[v * 2]! * vI +
           morphs.U[v * 2]! * vU +
           morphs.E[v * 2]! * vE +
           morphs.O[v * 2]! * vO;
-        y +=
+        const mdy =
           morphs.A[v * 2 + 1]! * vA +
           morphs.I[v * 2 + 1]! * vI +
           morphs.U[v * 2 + 1]! * vU +
           morphs.E[v * 2 + 1]! * vE +
           morphs.O[v * 2 + 1]! * vO;
+        if (isMouth) {
+          x = mouthCx + (rxRest + mdx - mouthCx) * tune.mouthWidthScale;
+          y = ryRest + mdy * tune.mouthOpenScale;
+        } else {
+          x += mdx;
+          y += mdy;
+        }
       }
       if (smileMorph && smile > 0) {
-        x += smileMorph[v * 2]! * smile;
+        x += smileMorph[v * 2]! * smile * (isMouth ? tune.mouthWidthScale : 1);
         y += smileMorph[v * 2 + 1]! * smile;
       }
       if (eyeMorphs) {
@@ -6689,8 +6947,6 @@ export function evaluatePortraitPoseDeform25D(
         const bEye = isLeft ? blinkL : blinkR;
         y = ey + (y - ey) * (1 - bEye * 0.88);
       } else if (layer.role === 'iris-l' || layer.role === 'iris-r' || layer.role === 'catchlight') {
-        // When `eyeMorphs` is present on `eye_catchlight`, `strandT` (`weights[v*4+3]`) is `1.0` on catchlight sparkles
-        // and `0.0` on eye-socket eyelid skin curtain vertices (which stay locked to the skull socket)!
         const gazeW = eyeMorphs ? strandT : 1.0;
         if (gazeW > 0.01) {
           const isLeft = layer.role === 'iris-l' || (layer.role === 'catchlight' && x < midEyeX);
@@ -6705,59 +6961,150 @@ export function evaluatePortraitPoseDeform25D(
         }
       } else if (layer.role === 'brows') {
         const bEye = x < midEyeX ? blinkL : blinkR;
-        y += browLift * 0.022 - bEye * 0.010;
+        y += (browLift * 0.095 - bEye * 0.042) * faceRy * tune.browScale;
       }
 
-      // Jaw drop coupled to vowel openness
+      // Subtle anime jaw contour follow scaled proportionally to measured `faceRy` (~1.2% of head height, never horse-faced!)
       if (jawW > 0) {
-        y -= totalOpen * 0.034 * jawW;
+        const jawAmp = isMouth ? 0.010 * faceRy : 0.024 * faceRy;
+        y -= totalOpen * jawAmp * jawW * tune.jawDrop * tune.mouthOpenScale;
       }
 
-      // 2. Torso respiration & lean on body vertices
+      // 2. Torso respiration & subtle upper-body yaw follow on body vertices
       const bodyW = 1 - skullW;
-      let bx = x + sinY * 0.032 * bodyW;
-      let by = y + breath * 0.011 * bodyW * (1 - strandT * 0.5);
+      const bx = x + turnSin * 0.14 * faceRx * bodyW * tune.bodyFollow;
+      const by = y + breath * 0.032 * faceRy * bodyW * (1 - strandT * 0.5) * tune.bodyFollow;
 
-      // 3. True 3D Cranial Ellipsoid Rotation & Perspective Foreshortening on head-coupled vertices
+      // 3. 2D Orthographic Face-Centered Cranial Ellipsoid Deformation (0.0px vertical eye shear on pure horizontal yaw!)
       let hx = x;
       let hy = y;
       if (skullW > 0) {
-        const lx = x - pivX;
-        const ly = y - pivY;
-        const rNorm = Math.min(1, Math.hypot(lx / 0.38, ly / 0.40));
-        // C^1 smooth cosine cranial dome (`dz/dr = 0` at center and outer rim -> zero grazing-horizon foldover up to +-35deg!)
-        // Crown-locked 3D hair depth: at `strandT = 0` (top skull crown), `hair-front` and `hair-back` meet at the shared
-        // cranial crown (`+0.09`), preventing hairline/temple splits during +-20..35deg yaw while preserving full lower-hair parallax!
-        const ellipsoidDome = Math.cos(rNorm * Math.PI * 0.5) * 0.095;
-        const effDepthOffset =
-          layer.role === 'hair-back' || layer.role === 'hair-front'
-            ? 0.09 + (layer.depthOffset - 0.09) * smoothstep(0.0, 0.58, strandT)
-            : layer.depthOffset;
-        const lz = ellipsoidDome + effDepthOffset * 0.32;
+        const lx = x - faceCx;
+        const u = lx / faceRx;
+        const u2 = u * u;
+        const lyNod = y - nodCy;
+        const wNod = lyNod / nodRadius;
+        const w2 = wNod * wNod;
+        const rim = Math.max(0, Math.min(1, 1 - u2));
 
-        // Rotate: Yaw (around Y), then Pitch (around X), then Roll (around Z)
-        const x1 = lx * cosY + lz * sinY;
-        const z1 = -lx * sinY + lz * cosY;
-        const y2 = ly * cosP - z1 * sinP;
-        const z2 = ly * sinP + z1 * cosP;
-        const x3 = x1 * cosR - y2 * sinR;
-        const y3 = x1 * sinR + y2 * cosR;
+        let depth = 0.30;
+        let relief = 0.0;
+        let nodRelief = 0.0;
+        let nodSide = 0.60;
 
-        // Gentle 3D camera perspective foreshortening (`focalDist = 2.6`)
-        const persp = 1 / Math.max(0.65, 1 - z2 / 2.6);
-        hx = pivX + x3 * persp;
-        hy = pivY + y3 * persp + breath * 0.009;
+        if (layer.id === 'ears') {
+          depth = 0.24;
+          relief = -0.06;
+          nodRelief = 0.0;
+          nodSide = 0.60;
+        } else if (layer.id === 'nose') {
+          const downT = clamp01((eyeCy - y) / Math.max(1e-4, eyeCy - mouthCy));
+          depth = 0.68;
+          relief = 0.15 + 0.28 * downT;
+          nodRelief = 0.34;
+          nodSide = 0.60;
+        } else if (
+          layer.role === 'sclera' ||
+          layer.role === 'iris-l' ||
+          layer.role === 'iris-r' ||
+          layer.role === 'catchlight'
+        ) {
+          depth = 0.66;
+          relief = 0.14;
+          nodRelief = 0.32;
+          nodSide = 0.22;
+        } else if (layer.role === 'brows') {
+          depth = 0.68;
+          relief = 0.19;
+          nodRelief = 0.34;
+          nodSide = 0.45;
+        } else if (isMouth) {
+          depth = 0.64;
+          relief = -0.04;
+          nodRelief = 0.28;
+          nodSide = 0.55;
+        } else if (layer.role === 'hair-front') {
+          const crownT = smoothstep(0.0, 0.52, strandT);
+          depth = 0.30 + 0.42 * crownT;
+          relief = 0.04 + 0.12 * crownT;
+          nodRelief = 0.26;
+          nodSide = 0.50;
+        } else if (layer.role === 'hair-back') {
+          const crownShare = 1 - smoothstep(crownY, eyeCy - 0.20 * faceRy, y);
+          depth = -0.46 * (1 - crownShare) + 0.30 * crownShare;
+          relief = -0.06 * (1 - crownShare);
+          nodRelief = 0.26 * crownShare - 0.12 * (1 - crownShare);
+          nodSide = 0.55;
+        } else if (isFaceSkin) {
+          const chinBump = smoothstep(mouthCy, chinY, y) * Math.exp(-((u / 0.48) ** 2));
+          depth = 0.30;
+          relief = 0.22 * chinBump;
+          nodRelief = 0.0;
+          nodSide = 0.60;
+        }
+
+        const zt = faceRx * (depth * softSqrt25D(1 - u2, 0.12) + relief * rim) * tune.depthParallax;
+        const zn =
+          (nodRadius * 0.46 * softSqrt25D(1 - w2, 0.10) * softSqrt25D(1 - nodSide * u2, 0.12) +
+            faceRx * nodRelief) *
+          tune.depthParallax;
+
+        const shiftX = 0.16 * faceRx * yawNorm * tune.turnScale;
+        let dx = lx * (turnCos - 1) + zt * turnSin + shiftX + lyNod * tiltSin * turnSin * 0.35;
+        let dy = lyNod * (tiltCos - 1) + zn * tiltSin;
+
+        if (isFaceSkin) {
+          const vCheek = (eyeCy - y) / Math.max(1e-4, eyeCy - chinY);
+          const yawSign = turnRad >= 0 ? 1 : -1;
+          // 3/4 anime far-cheek contour bulge
+          const farU = Math.max(0, Math.min(1.2, yawSign * u));
+          dx += 0.15 * faceRx * turnSin * farU * farU * Math.exp(-(((vCheek - 0.55) / 0.28) ** 2)) * tune.cheekProfile;
+          // Near-skull silhouette retention
+          if (Math.abs(turnRad) > 1e-5) {
+            const nearU = -yawSign * u;
+            const widen = Math.hypot(turnCos, 1.22 * turnSin) - turnCos;
+            const hold = 1 - smoothstep(mouthCy, chinY, y);
+            dx += -yawSign * faceRx * widen * hold * smoothstep(0.30, 0.85, nearU) * tune.cheekProfile;
+          }
+          // Subtle upward chin foreshortening & jawline width retention on head nod (stays seated in collar without giraffe-neck float!)
+          const chinShare = smoothstep(mouthCy + 0.08 * faceRy, chinY, y);
+          const hangShare = 1 - smoothstep(chinY, chinY - 0.50 * faceRy, y);
+          const acrossChin = Math.exp(-((u / 1.1) ** 2));
+          if (pitchNorm > 0) {
+            dy += pitchNorm * faceRy * 0.025 * chinShare * hangShare * acrossChin * tune.nodScale;
+          }
+          const jawWiden = (pitchNorm >= 0 ? 0.12 : 0.05) * pitchNorm * smoothstep(0.55, 0.98, vCheek) * tune.nodScale;
+          dx += Math.max(-faceRx, Math.min(faceRx, lx)) * jawWiden * hangShare;
+        } else if (layer.id === 'ears' && Math.abs(turnRad) > 1e-5) {
+          const yawSign = turnRad >= 0 ? 1 : -1;
+          if (lx * turnRad > 0) {
+            // Far ear tucks behind turning cheek
+            dx += -yawSign * 0.20 * faceRx * Math.abs(turnSin) * tune.depthParallax;
+          } else {
+            const widen = Math.hypot(turnCos, 1.22 * turnSin) - turnCos;
+            dx += -yawSign * faceRx * widen * tune.cheekProfile;
+          }
+        } else if (isMouth) {
+          dx += 0.06 * mouthSpanX * turnSin * tune.depthParallax;
+        }
+
+        // Chin-pivot head roll rotation
+        const rx0 = x + dx - faceCx;
+        const ry0 = y + dy - chinY;
+        hx = faceCx + (rx0 * rollCos - ry0 * rollSin);
+        hy = chinY + (rx0 * rollSin + ry0 * rollCos) + breath * 0.024 * faceRy * tune.bodyFollow;
       }
 
       let fx = bx * bodyW + hx * skullW;
       let fy = by * bodyW + hy * skullW;
 
-      // 4. Multi-strand continuous quadratic pendulum deflection on hair, ribbons & cape
+      // 4. Multi-strand continuous quadratic pendulum deflection on hair, ribbons & cape (scaled to character size & `tune.hairSway`)
       if (strandId >= 0 && strandId < 6 && strandT > 0) {
-        const theta = rigState ? rigState.strandAngle[strandId]! : ((pose.windX ?? 0) * 0.28 - roll * 0.4);
+        const theta = rigState ? rigState.strandAngle[strandId]! : ((pose.windX ?? 0) * 0.28 - rollRad * 0.4);
         const bend = strandT * strandT;
-        fx += Math.sin(theta) * 0.16 * bend;
-        fy -= (1 - Math.cos(theta)) * 0.08 * bend;
+        const swayUnit = Math.max(0.10, Math.min(0.20, faceRx * 0.72)) * tune.hairSway;
+        fx += Math.sin(theta) * swayUnit * bend;
+        fy -= (1 - Math.cos(theta)) * (swayUnit * 0.5) * bend;
       }
 
       out[v * 2] = fx;
@@ -7395,6 +7742,7 @@ export interface SerializedPortraitBundleJson25D {
   readonly leftEyeCenter: readonly [number, number];
   readonly rightEyeCenter: readonly [number, number];
   readonly scleraRadii: readonly [number, number];
+  readonly tune?: PortraitDeformTune25D;
   readonly verification: PortraitVerificationReport25D;
   readonly layers: readonly SerializedPortraitLayer25D[];
 }
@@ -7414,6 +7762,7 @@ export function serializePortraitBundleJson25D(
     leftEyeCenter: bundle.leftEyeCenter,
     rightEyeCenter: bundle.rightEyeCenter,
     scleraRadii: bundle.scleraRadii,
+    ...(bundle.tune && Object.keys(bundle.tune).length > 0 ? { tune: bundle.tune } : {}),
     verification: verification ?? verifyPortraitBundle25D(bundle),
     layers: bundle.layers.map((l) => ({
       id: l.id,
@@ -7465,6 +7814,7 @@ export function deserializePortraitBundle25D(
     leftEyeCenter: json.leftEyeCenter,
     rightEyeCenter: json.rightEyeCenter,
     scleraRadii: json.scleraRadii,
+    ...(json.tune ? { tune: json.tune } : {}),
     layers: json.layers.map((l) => ({
       id: l.id,
       zOrder: l.zOrder,
@@ -7504,6 +7854,7 @@ export interface PackPortraitBundleOptions25D {
   readonly name?: string;
   readonly preset?: string;
   readonly maxAtlasWidth?: number;
+  readonly tune?: PortraitDeformTune25D;
 }
 
 function bleedTransparentTexelsInPlace25D(rgba: Uint8ClampedArray, w: number, h: number, passes = 5): Uint8Array {
@@ -7869,21 +8220,23 @@ function buildAnatomicalMouthCleanedLayer25D(
   const H = 192;
   const rgba = new Uint8ClampedArray(W * H * 4);
 
-  // Zone A (`y = 4..86`, UV `v = 0.02..0.45`): Watercolor Oral Cavity (tapered upper teeth + dark roof shadow + rosy tongue + anime rim line)
-  for (let y = 4; y <= 86; y++) {
-    const ty = (y - 4) / 82; // 0 = upper teeth roof, 1 = lower tongue tip
-    for (let x = 8; x < W - 8; x++) {
-      const tx = (x - 8) / (W - 16); // 0..1
+  // Zone A (`y = 4..92`, UV `v = 0.0208..0.4792`): Framed Anime Watercolor Oral Cavity
+  // (smooth upper-lip arch stroke + rounded white upper teeth dome + warm dark-berry oral shadow + rosy tongue + lower-lip rim)
+  for (let y = 4; y <= 92; y++) {
+    const ty = (y - 4) / 88; // 0 = upper lip/teeth roof, 1 = lower lip/tongue floor
+    for (let x = 6; x < W - 6; x++) {
+      const tx = (x - 6) / (W - 12); // 0..1
       const dx = (tx - 0.5) * 2;
       const dy = (ty - 0.5) * 2;
-      const rEll = Math.hypot(dx / 0.92, dy / 0.92);
+      const rEll = Math.hypot(dx / 0.92, dy / 0.90);
       if (rEll > 1.0) continue;
-      const alpha = clamp01((1.0 - rEll) / 0.09);
+      const alpha = clamp01((1.0 - rEll) / 0.08);
       let rgb: Rgb = [86, 36, 46]; // rich warm dark-berry oral roof shadow
-      // Rounded dome upper teeth arch that tapers strictly to 0 before |dx| >= 0.54 (never pokes out at mouth corners!)
-      const toothMaxTy = 0.27 * Math.max(0, 1 - (dx / 0.54) * (dx / 0.54));
-      if (ty < toothMaxTy) {
-        const toothBevel = smoothstep(toothMaxTy * 0.55, toothMaxTy, ty);
+      // Rounded dome upper teeth arch that tapers strictly to 0 before |dx| >= 0.52 (never pokes out at mouth corners!)
+      const toothMaxTy = 0.25 * Math.max(0, 1 - (dx / 0.52) * (dx / 0.52));
+      if (ty > 0.06 && ty < 0.06 + toothMaxTy) {
+        const localT = (ty - 0.06) / Math.max(1e-4, toothMaxTy);
+        const toothBevel = smoothstep(0.55, 1.0, localT);
         rgb = mixRgb([251, 247, 243], [216, 200, 198], toothBevel);
       } else if (ty > 0.36) {
         // Soft watercolor coral-rose tongue
@@ -7895,10 +8248,11 @@ function buildAnatomicalMouthCleanedLayer25D(
           rgb = mixRgb(rgb, [242, 146, 148], tongueHi);
         }
       }
-      // Crisp hand-drawn anime inner lip contour around the oral cavity perimeter
-      if (rEll > 0.80) {
-        const rimMix = smoothstep(0.80, 0.91, rEll);
-        rgb = mixRgb(rgb, warmLine, rimMix * 0.90);
+      // Crisp continuous anime lip outline around the oral cavity perimeter (slightly bolder along the upper lip arch `dy < 0`)
+      const rimStart = dy < 0 ? 0.78 : 0.82;
+      if (rEll > rimStart) {
+        const rimMix = smoothstep(rimStart, 0.91, rEll);
+        rgb = mixRgb(rgb, warmLine, rimMix * (dy < 0 ? 0.95 : 0.86));
       }
       const i4 = (y * W + x) * 4;
       rgba[i4] = rgb[0];
@@ -7908,53 +8262,48 @@ function buildAnatomicalMouthCleanedLayer25D(
     }
   }
 
-  // Zone B (`y = 98..188`, UV `v = 0.51..0.98`, seam at `y = 144`, `v = 0.75`): Parting Upper & Lower Lip Skin Flaps!
-  const seamY = 144;
-  for (let y = 98; y <= 188; y++) {
-    const vFlap = (y - 98) / 90; // 0 = top philtrum, 0.51 = seam, 1 = lower chin
+  // Zone B (`y = 108..184`, UV `v = 0.5625..0.9583`): Transparent-Background Closed/Rest Lip Line!
+  // Zero opaque peach skin blob — preserves 100% of the artist's closed mouth at rest and tucks cleanly behind Zone A when open.
+  const seamY = 146;
+  for (let y = 108; y <= 184; y++) {
+    const vFlap = (y - 108) / 76;
     const wy = worldRect[3] - vFlap * (worldRect[3] - worldRect[1]);
     for (let x = 2; x < W - 2; x++) {
       const uFlap = x / (W - 1);
       const wx = worldRect[0] + uFlap * (worldRect[2] - worldRect[0]);
       const dx = (uFlap - 0.5) * 2;
-      const dy = ((y - seamY) / 45);
-      const rEll = Math.hypot(dx / 0.95, dy / 0.95);
-      if (rEll >= 1.0) continue;
-      // Solid `alpha = 255` across `rEll <= 0.55` (covers tucked oral cavity 100%) with wide silky outer cheek feather!
-      const alpha = 1 - smoothstep(0.55, 0.96, rEll);
-      if (alpha <= 0.005) continue;
 
-      let rgb = sampleInteriorFaceSkinAtWorld25D(faceCleaned, wx, wy, skinBase);
+      let rgb: Rgb = warmLine;
+      let alpha = 0;
 
       if (useArtistRestMouth) {
-        const artistSample = sampleCleanedLayerBilinearAtWorld25D(mouthOrig, wx, wy, rgb);
-        if (artistSample.alpha > 0.02) {
-          rgb = mixRgb(rgb, artistSample.rgb, clamp01(artistSample.alpha));
-        }
+        const artistSample = sampleCleanedLayerBilinearAtWorld25D(mouthOrig, wx, wy, skinBase);
+        rgb = artistSample.rgb;
+        alpha = clamp01(artistSample.alpha);
       } else {
-        // Delicate narrow anime smile lip line along `y = seamY` (`lipSpan = 0.58` with subtle center charm highlight)
         const lipSpan = 0.58;
         const inLipX = clamp01((lipSpan - Math.abs(dx)) / 0.13);
         if (inLipX > 0) {
           const dLine = Math.abs(y - seamY);
-          const blushW = Math.exp(-(dLine * dLine) / 22) * inLipX * 0.36;
-          rgb = mixRgb(rgb, lipBlush, blushW);
-
-          // Crisp anime closed-lip stroke (`halfThickness = 1.45px`, tapered at corners + subtle center softness)
-          const centerSoft = 1 - 0.22 * Math.exp(-(dx * dx) / 0.012);
-          const halfThick = (0.72 + 0.82 * (1 - Math.abs(dx / lipSpan) * 0.55)) * inLipX;
-          if (dLine < halfThick + 0.85) {
-            const strokeMix = (1 - smoothstep(Math.max(0, halfThick - 0.45), halfThick + 0.8, dLine)) * inLipX * centerSoft;
-            rgb = mixRgb(rgb, warmLine, strokeMix * 0.92);
-          }
-          // Subtle anime lower-lip center shadow accent (`6.5px` below seam)
-          const dUnder = Math.hypot(dx / 0.18, (y - (seamY + 7.0)) / 2.0);
-          if (dUnder < 1.0) {
-            rgb = mixRgb(rgb, mixRgb(skinBase, warmLine, 0.30), (1 - dUnder) * 0.36);
+          const blushA = Math.exp(-(dLine * dLine) / 18) * inLipX * 0.34;
+          const centerSoft = 1 - 0.18 * Math.exp(-(dx * dx) / 0.012);
+          const halfThick = (0.80 + 0.84 * (1 - Math.abs(dx / lipSpan) * 0.55)) * inLipX;
+          const strokeA =
+            dLine < halfThick + 0.9
+              ? (1 - smoothstep(Math.max(0, halfThick - 0.45), halfThick + 0.85, dLine)) * inLipX * centerSoft * 0.94
+              : 0;
+          const dUnder = Math.hypot(dx / 0.18, (y - (seamY + 6.5)) / 2.0);
+          const underA = dUnder < 1.0 ? (1 - dUnder) * 0.30 : 0;
+          alpha = clamp01(Math.max(strokeA, blushA, underA));
+          if (alpha > 0.005) {
+            rgb = lipBlush;
+            if (underA > 0) rgb = mixRgb(rgb, mixRgb(skinBase, warmLine, 0.34), clamp01(underA / alpha));
+            if (strokeA > 0) rgb = mixRgb(rgb, warmLine, clamp01(strokeA / alpha));
           }
         }
       }
 
+      if (alpha <= 0.005) continue;
       const i4 = (y * W + x) * 4;
       rgba[i4] = rgb[0];
       rgba[i4 + 1] = rgb[1];
@@ -8259,8 +8608,48 @@ export function packPortraitBundle25D(
     const mouthRaw = byId.get('mouth')!;
     const mouthVisible = mouthRaw.rgba.some((v, idx) => idx % 4 === 3 && v > 20);
     if (mouthVisible) {
+      const mouthCleanedOrig = cleanedById.get('mouth')!;
+      // Cleanly skin-inpaint any residual dark closed-mouth ink on `face_base` right behind `mouthCleanedOrig`
+      // so narrow puckered vowels (`U`, `O`) never expose leftover corner dots on `face_base`!
+      const [m0x, m0y, m1x, m1y] = mouthCleanedOrig.worldRect;
+      const [f0x, f0y, f1x, f1y] = faceCleaned.worldRect;
+      const fW = faceCleaned.cropWidth;
+      const fH = faceCleaned.cropHeight;
+      const padX = (m1x - m0x) * 0.12;
+      const padY = (m1y - m0y) * 0.25 + 0.004;
+      const fx0 = Math.max(2, Math.floor(((m0x - padX - f0x) / Math.max(1e-5, f1x - f0x)) * (fW - 1)));
+      const fx1 = Math.min(fW - 3, Math.ceil(((m1x + padX - f0x) / Math.max(1e-5, f1x - f0x)) * (fW - 1)));
+      const fy0 = Math.max(2, Math.floor(((f1y - (m1y + padY)) / Math.max(1e-5, f1y - f0y)) * (fH - 1)));
+      const fy1 = Math.min(fH - 6, Math.ceil(((f1y - (m0y - padY)) / Math.max(1e-5, f1y - f0y)) * (fH - 1)));
+      for (let fy = fy0; fy <= fy1; fy++) {
+        const wy = f1y - (fy / Math.max(1, fH - 1)) * (f1y - f0y);
+        if (wy <= f0y + (f1y - f0y) * 0.08) continue;
+        for (let fx = fx0; fx <= fx1; fx++) {
+          const fi4 = (fy * fW + fx) * 4;
+          if (faceCleaned.cropRgba[fi4 + 3]! < 200) continue;
+          const wx = f0x + (fx / Math.max(1, fW - 1)) * (f1x - f0x);
+          const mSamp = sampleCleanedLayerBilinearAtWorld25D(mouthCleanedOrig, wx, wy, skinMedian);
+          const cleanSkin = sampleInteriorFaceSkinAtWorld25D(faceCleaned, wx, wy, skinMedian);
+          const darkDiff =
+            (cleanSkin[0] - faceCleaned.cropRgba[fi4]!) +
+            (cleanSkin[1] - faceCleaned.cropRgba[fi4 + 1]!) +
+            (cleanSkin[2] - faceCleaned.cropRgba[fi4 + 2]!);
+          const eraseW = Math.max(clamp01(mSamp.alpha * 1.25), smoothstep(22, 56, darkDiff));
+          if (eraseW > 0.02) {
+            const mixed = mixRgb(
+              [faceCleaned.cropRgba[fi4]!, faceCleaned.cropRgba[fi4 + 1]!, faceCleaned.cropRgba[fi4 + 2]!],
+              cleanSkin,
+              eraseW,
+            );
+            faceCleaned.cropRgba[fi4] = mixed[0];
+            faceCleaned.cropRgba[fi4 + 1] = mixed[1];
+            faceCleaned.cropRgba[fi4 + 2] = mixed[2];
+          }
+        }
+      }
+
       const upgradedMouth = buildAnatomicalMouthCleanedLayer25D(
-        cleanedById.get('mouth')!,
+        mouthCleanedOrig,
         faceCleaned,
         skinMedian,
         darkStroke,
@@ -8359,6 +8748,7 @@ export function packPortraitBundle25D(
     leftEyeCenter,
     rightEyeCenter,
     scleraRadii,
+    ...(options.tune && Object.keys(options.tune).length > 0 ? { tune: options.tune } : {}),
     layers: meshes,
   };
 }
@@ -8370,6 +8760,7 @@ export interface RunPortraitAutoRigOptions25D extends Omit<CreateProceduralPortr
   readonly chromaKeyHex?: string;
   readonly headCropBoxNorm?: readonly [number, number, number, number];
   readonly layerTweaks?: Partial<Record<PortraitLayerId25D, PortraitLayerTweakSpec25D>>;
+  readonly tune?: PortraitDeformTune25D;
   readonly referenceImage?: {
     readonly width: number;
     readonly height: number;
@@ -8434,6 +8825,7 @@ export async function runPortraitAutoRigPipeline25D(
       const candidateBundle = packPortraitBundle25D(candidateLayers, {
         name: options.name ?? 'Portrait25D',
         preset: presetLabel,
+        ...(options.tune ? { tune: options.tune } : {}),
       });
       const candidateQa = verifyPortraitBundle25D(candidateBundle, {
         referenceImage: options.referenceImage,
@@ -8496,6 +8888,7 @@ export async function runPortraitAutoRigPipeline25D(
   const bundle = packPortraitBundle25D(rawLayers, {
     name: options.name ?? 'AstralScholar',
     preset: presetLabel,
+    ...(options.tune ? { tune: options.tune } : {}),
   });
   const verification = verifyPortraitBundle25D(bundle);
   const atlasPng = encodePngRgba(bundle.atlasWidth, bundle.atlasHeight, bundle.atlasRgba);
