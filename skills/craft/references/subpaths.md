@@ -1,9 +1,18 @@
 # `@holtjs/craft` Subpath API Reference
 
-All symbols verified against `src/*.ts` (`@holtjs/craft@0.7.0`, 8 subpaths, 0 forced runtime dependencies).
+All symbols verified against `src/*.ts` (`@holtjs/craft@0.9.0`, 10 subpaths + `craft` CLI binary, 0 forced runtime dependencies).
 
 ## `@holtjs/craft` (Barrel)
-- Default & named `Craft` namespace + all exports from `./hd3d`, `./three`, `./pixel`, `./rig3d`, `./tilemap`, `./atlas`, and `./inspect`.
+- Default & named `Craft` namespace + all exports from `./hd3d`, `./three`, `./pixel`, `./rig3d`, `./tilemap`, `./atlas`, `./inspect`, `./ai3d`, and `./cli`.
+
+## `@holtjs/craft/cli` (`craft` CLI Binary & Programmatic Runner)
+- Binary: `craft` (`npx @holtjs/craft presets | bake-hd | bake-pixel | ai3d | inspect-glb`)
+- Programmatic API: `CRAFT_CLI_VERSION`, `parseCraftCliArgs(argv)`, `runCraftCli(argv, io)`, `createInMemoryCraftCliIo(initialFiles?)`, `type CraftCliIo`, `type ParsedCraftCliArgs`
+
+## `@holtjs/craft/ai3d` (Stylized Auto-Rigged 3D `.glb` Pipeline)
+- Presets & Image Prep: `STYLE_PRESETS_3D`, `buildStylized3DPrompt`, `prepareReferenceImageFor3D`, `extractReferenceImagePalette`, `parseChibiCharacterDesignSpec3D`
+- Binary `.glb` Synthesis, Inspection & Normalization: `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`, `inspectGlbBytes3D`, `normalizeGlbBytes3D`
+- Cloud OpenAPI Auto-Rig Client: `createTripo3DClient`, `runStylizedCharacterPipeline3D`
 
 ## `@holtjs/craft/three` (Three.js 2:1 Isometric Mesh, Rig & GLB Baker — `three` optional peer)
 - Core Baker: `createThreeBaker(THREE, config?)` -> `ThreeIsometricBaker` (`.view`, `.renderer`, `.scene`, `.camera`, `.renderSprite()`, `.bakeDef()`, `.bakeGroups()`, `.packAtlas()`, `.dispose()`)

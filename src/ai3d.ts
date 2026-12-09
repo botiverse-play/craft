@@ -1,4 +1,4 @@
-// End-to-End Stylized 3D Character & Prop Generation, Auto-Rigging, Binary `.glb` Normalization & `@botiverse/oar` HostTools (`@holtjs/craft/ai3d`).
+// End-to-End Stylized 3D Character & Prop Generation, Auto-Rigging & Binary `.glb` Normalization (`@holtjs/craft/ai3d`).
 // 100% pure ES2022 TypeScript — zero forced runtime dependencies, zero static `node:*` imports.
 
 import { encodePngRgba, parseHexRgb, rgbToHex, type Rgb } from './pixel.ts';
@@ -1857,7 +1857,7 @@ export function createTripo3DClient(options: Tripo3DClientOptions): Tripo3DClien
 }
 
 // ============================================================================
-// 6. End-to-End Stylized Character Pipeline + `@botiverse/oar` Vision & HostTools
+// 6. End-to-End Stylized Character Pipeline & Design Spec Parser
 // ============================================================================
 
 export interface StylizedCharacterPipelineInput3D {
@@ -2024,16 +2024,6 @@ export async function runStylizedCharacterPipeline3D(
   };
 }
 
-// --- Structural `@botiverse/oar` Vision & `serveMcpTools` Integration ---
-
-export interface CraftOarSessionLike {
-  prompt(
-    input: string,
-    options?: { readonly images?: ReadonlyArray<{ readonly path: string; readonly mediaType?: string }> },
-  ): Promise<{ readonly kind: 'accepted' | 'rejected'; readonly reason?: string }>;
-  events(observer: (event: any) => void): () => void;
-}
-
 export interface CozyVillagerDesignSpec3D {
   readonly name: string;
   readonly subjectPrompt: string;
@@ -2045,65 +2035,33 @@ export interface CozyVillagerDesignSpec3D {
 }
 
 /**
- * Use any multimodal `@botiverse/oar` `Session` (`claude`, `codex`, `grok`, `antigravity`, `pi`, `cursor`, ...)
- * to visually inspect a user's photo (`imagePath`) and design a structured Animal-Crossing-style chibi character spec!
+ * Parse and validate a cozy chibi villager character design spec from either a structured JSON object
+ * or a raw text response containing a JSON block, filling deterministic palette & headwear defaults.
  */
-export async function designChibiCharacterWithOar(
-  session: CraftOarSessionLike,
-  options: {
-    readonly imagePath?: string;
-    readonly userInstruction?: string;
-  },
-): Promise<CozyVillagerDesignSpec3D> {
-  let collectedText = '';
-  let structured: unknown;
-
-  const donePromise = new Promise<void>((resolve, reject) => {
-    const unsub = session.events((ev: any) => {
-      if (Array.isArray(ev?.agentPath) && ev.agentPath.length > 0) return;
-      if (ev?.kind === 'text_delta' && typeof ev.text === 'string') {
-        collectedText += ev.text;
-      } else if (ev?.kind === 'turn_ended') {
-        unsub();
-        if (ev.outcome?.kind === 'failed') {
-          reject(new Error(ev.outcome.message ?? 'OAR vision design turn failed'));
-          return;
-        }
-        if (ev.outcome?.kind === 'completed' && 'structuredOutput' in ev.outcome) {
-          structured = ev.outcome.structuredOutput;
-        }
-        resolve();
-      }
-    });
-  });
-
-  const prompt = [
-    'Analyze the reference image and user request, and design a cozy island chibi 3D villager (2.1:1 rounded head-to-body ratio).',
-    'Reply ONLY with a compact JSON object matching:',
-    '{"name":"string","subjectPrompt":"string","headwear":"straw-hat|beret|leaf-sprout|bob-hair|cat-ears","skinHex":"#rrggbb","hairHex":"#rrggbb","outfitHex":"#rrggbb","accentHex":"#rrggbb"}',
-    options.userInstruction ? `User request: ${options.userInstruction}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const res = await session.prompt(prompt, {
-    ...(options.imagePath ? { images: [{ path: options.imagePath }] } : {}),
-  });
-  if (res.kind === 'rejected') {
-    throw new Error(`OAR prompt rejected: ${res.reason ?? 'busy'}`);
-  }
-  await donePromise;
-
-  let parsed: Record<string, any> = {};
-  if (structured && typeof structured === 'object') {
-    parsed = structured as Record<string, any>;
-  } else {
-    const match = /\{[\s\S]*\}/.exec(collectedText);
-    if (match) parsed = JSON.parse(match[0]);
+export function parseChibiCharacterDesignSpec3D(
+  input: string | Readonly<Record<string, unknown>>,
+): CozyVillagerDesignSpec3D {
+  let parsed: Record<string, unknown> = {};
+  if (typeof input === 'string') {
+    const match = /\{[\s\S]*\}/.exec(input);
+    if (match) {
+      parsed = JSON.parse(match[0]) as Record<string, unknown>;
+    }
+  } else if (input && typeof input === 'object') {
+    parsed = input as Record<string, unknown>;
   }
 
-  const validHeadwear: readonly CozyVillagerHeadwear3D[] = ['straw-hat', 'beret', 'leaf-sprout', 'bob-hair', 'cat-ears'];
-  const hw = validHeadwear.includes(parsed.headwear) ? (parsed.headwear as CozyVillagerHeadwear3D) : 'straw-hat';
+  const validHeadwear: readonly CozyVillagerHeadwear3D[] = [
+    'straw-hat',
+    'beret',
+    'leaf-sprout',
+    'bob-hair',
+    'cat-ears',
+  ];
+  const hw =
+    typeof parsed.headwear === 'string' && validHeadwear.includes(parsed.headwear as CozyVillagerHeadwear3D)
+      ? (parsed.headwear as CozyVillagerHeadwear3D)
+      : 'straw-hat';
 
   return {
     name: typeof parsed.name === 'string' && parsed.name ? parsed.name : 'IslandVillager',
@@ -2117,121 +2075,4 @@ export async function designChibiCharacterWithOar(
     outfitHex: typeof parsed.outfitHex === 'string' && parsed.outfitHex.startsWith('#') ? parsed.outfitHex : '#5bb5a2',
     accentHex: typeof parsed.accentHex === 'string' && parsed.accentHex.startsWith('#') ? parsed.accentHex : '#f4a261',
   };
-}
-
-export interface CraftOarHostToolLike {
-  readonly name: string;
-  readonly description?: string;
-  readonly inputSchema: Readonly<Record<string, unknown>>;
-  readonly annotations?: {
-    readonly title?: string;
-    readonly readOnlyHint?: boolean;
-    readonly destructiveHint?: boolean;
-    readonly idempotentHint?: boolean;
-    readonly openWorldHint?: boolean;
-  };
-  readonly handler: (
-    input: Readonly<Record<string, unknown>>,
-    context: { readonly signal: Ai3dAbortSignalLike },
-  ) => string | Promise<string>;
-}
-
-export interface CreateAi3dMcpToolsOptions {
-  readonly tripoClient?: Tripo3DClient | null;
-  /** Callback receiving each newly generated & normalized `.glb` (e.g. to write to disk or hot-spawn into `@holtjs/stage`!). */
-  readonly onAssetGenerated?: (asset: {
-    readonly id: string;
-    readonly glb: Uint8Array;
-    readonly report: GlbInspectionReport3D;
-  }) => void | Promise<void>;
-}
-
-/**
- * Export `@holtjs/craft/ai3d` capabilities as standard `@botiverse/oar` `HostTool[]` definitions for `serveMcpTools`,
- * enabling any OAR coding/chat agent to generate, auto-rig, and normalize stylized 3D characters during conversation!
- */
-export function createAi3dMcpTools(options: CreateAi3dMcpToolsOptions = {}): CraftOarHostToolLike[] {
-  let nextId = 1;
-  return [
-    {
-      name: 'generate_stylized_character_glb',
-      description:
-        'Generate, auto-rig, and ground-normalize a cozy island chibi villager or stylized quadruped 3D .glb character.',
-      annotations: { readOnlyHint: false },
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: 'Character identifier.' },
-          subject: { type: 'string', description: 'Visual character traits (outfit, expression, accessories).' },
-          stylePreset: {
-            type: 'string',
-            enum: ['cozy-island-chibi', 'stylized-quadruped-companion', 'lowpoly-adventure'],
-          },
-          headwear: {
-            type: 'string',
-            enum: ['straw-hat', 'beret', 'leaf-sprout', 'bob-hair', 'cat-ears'],
-          },
-          skinHex: { type: 'string' },
-          hairHex: { type: 'string' },
-          outfitHex: { type: 'string' },
-          accentHex: { type: 'string' },
-          provider: { type: 'string', enum: ['auto', 'tripo', 'procedural'] },
-        },
-        additionalProperties: false,
-      },
-      handler: async (args, { signal }) => {
-        const presetId = (args.stylePreset as Stylized3DPresetId | undefined) ?? 'cozy-island-chibi';
-        const hasCustomColors =
-          typeof args.skinHex === 'string' ||
-          typeof args.hairHex === 'string' ||
-          typeof args.outfitHex === 'string' ||
-          typeof args.accentHex === 'string';
-
-        const providerReq = (args.provider as 'auto' | 'tripo' | 'procedural' | undefined) ?? 'auto';
-        let glb: Uint8Array;
-        let report: GlbInspectionReport3D;
-        let providerUsed: 'tripo' | 'procedural';
-
-        if (hasCustomColors && providerReq !== 'tripo' && !options.tripoClient && presetId === 'cozy-island-chibi') {
-          glb = createCozyChibiVillagerGlb({
-            name: typeof args.name === 'string' ? args.name : 'CozyVillager',
-            headwear: (args.headwear as CozyVillagerHeadwear3D | undefined) ?? 'straw-hat',
-            skinHex: typeof args.skinHex === 'string' ? args.skinHex : undefined,
-            hairHex: typeof args.hairHex === 'string' ? args.hairHex : undefined,
-            outfitHex: typeof args.outfitHex === 'string' ? args.outfitHex : undefined,
-            accentHex: typeof args.accentHex === 'string' ? args.accentHex : undefined,
-          });
-          report = inspectGlbBytes3D(glb);
-          providerUsed = 'procedural';
-        } else {
-          const res = await runStylizedCharacterPipeline3D({
-            name: typeof args.name === 'string' ? args.name : undefined,
-            subject: typeof args.subject === 'string' ? args.subject : undefined,
-            stylePreset: presetId,
-            headwear: args.headwear as CozyVillagerHeadwear3D | undefined,
-            provider: providerReq,
-            tripoClient: options.tripoClient ?? null,
-            signal,
-          });
-          glb = res.glb;
-          report = res.report;
-          providerUsed = res.providerUsed;
-        }
-
-        const assetId = `${typeof args.name === 'string' && args.name ? args.name : 'char'}_${nextId++}`;
-        await options.onAssetGenerated?.({ id: assetId, glb, report });
-        return JSON.stringify({
-          ok: true,
-          assetId,
-          providerUsed,
-          byteLength: report.byteLength,
-          triangleCount: report.triangleCount,
-          jointCount: report.jointNames.length,
-          animations: report.animationNames,
-          heightMeters: +report.size[1].toFixed(3),
-          groundedMinY: +report.boundsMin[1].toFixed(4),
-        });
-      },
-    },
-  ];
 }

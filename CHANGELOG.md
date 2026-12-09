@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.9.0] - 2026-12-09
+
+### Added & Changed
+- **First-Class `Skill + CLI` Asset Workflow (`craft` binary + `@holtjs/craft/cli`, 10th subpath)**:
+  - Added executable `craft` CLI (`bin/craft.mjs` + `runCraftCli` / `parseCraftCliArgs` / `createInMemoryCraftCliIo` in `@holtjs/craft/cli`) supporting `craft presets`, `craft bake-hd`, `craft bake-pixel`, `craft ai3d`, and `craft inspect-glb` with deterministic `--json` output and automatic `contact-sheet.png` visual QA generation.
+  - Converged `@holtjs/craft/ai3d` to a pure runtime-agnostic library + CLI workflow by replacing SDK-specific tool wrappers with generic `parseChibiCharacterDesignSpec3D`.
+
 ## [0.8.1] - 2026-12-08
 
 ### Fixed
@@ -15,7 +22,7 @@ All notable changes to `@holtjs/craft` are documented in this file.
   - **Stylized 3D Presets & Reference Image Preprocessor (`STYLE_PRESETS_3D`, `buildStylized3DPrompt`, `prepareReferenceImageFor3D`, `extractReferenceImagePalette`)**: Built-in `'cozy-island-chibi'` (`2.1:1` rounded head-to-body ratio, `35°` A-pose limb separation, warm matte clay/cloth finish), `'stylized-quadruped-companion'`, `'lowpoly-adventure'`, and `'cozy-island-prop'` presets, paired with auto-cropped `1:1` studio square PNG padding and regional photo color extraction.
   - **Tripo3D OpenAPI (`v3` & `v2`) Async Text/Image -> Model -> Auto-Rig -> Retarget Pipeline (`createTripo3DClient`, `runStylizedCharacterPipeline3D`)**: Zero-dependency `fetch` client orchestrating reference PNG upload, `image-to-model` / `text-to-model`, `animations/rig` (`biped` / `quadruped`, `tripo` / `mixamo` / `vrm`), optional `animations/retarget`, polling, and `.glb` download.
   - **Zero-Dependency Binary `.glb` Inspector, Normalizer & Procedural Skinned `.glb` Generators (`inspectGlbBytes3D`, `normalizeGlbBytes3D`, `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`)**: Audits and rewrites binary `.glb` bounds (`minY = 0` grounding, uniform `targetHeightMeters` scaling, cozy matte `roughnessFactor` & `KHR_materials_specular` calibration without disturbing skin `inverseBindMatrices`), plus instant offline 19-bone cozy chibi villager & 16-bone quadruped wolf/dog `.glb` synthesis with embedded `idle` / `walk` / `wave` / `talk` keyframe clips.
-  - **`@botiverse/oar` Multimodal Vision & `serveMcpTools` `HostTool[]` Integration (`designChibiCharacterWithOar`, `createAi3dMcpTools`)**: Uses any OAR `Session` (`InputImage`) to inspect a user's reference photo into a structured character design spec and exports `generate_stylized_character_glb` as a standard MCP `HostTool`.
+  - **Character Design Spec Normalization**: Structured JSON design parser for cozy chibi villager proportions, headwear, and hex palette swatches.
 
 ## [0.7.0] - 2026-12-07
 
