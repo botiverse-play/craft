@@ -88,7 +88,8 @@ npx @holtjs/craft presets --json
 npx @holtjs/craft bake-hd --preset explorerBody --normals --contact-sheet --out-dir ./assets/explorer
 npx @holtjs/craft bake-pixel --tileset blob47 --base-color "#94a3b8" --out-dir ./assets/walls
 npx @holtjs/craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
-npx @holtjs/craft rig-25d --in ./portrait.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./assets/hero25d --json
+npx @holtjs/craft rig-25d --in ./portrait.jpg --api-key-file ./token.txt --out-dir ./assets/hero25d --json
+npx @holtjs/craft rig-25d --out-dir ./assets/hero25d --repack --tweak "collar_ribbon:dy=0.03,scale=1.12;back_hair:sy=0.9"
 npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./assets/lyra25d
 npx @holtjs/craft inspect-glb ./assets/clover.glb --json
 ```

@@ -33,7 +33,7 @@ function toB64(bytes: Uint8Array): string {
 }
 
 test('v0.10.0 @holtjs/craft/portrait25d: 17-layer dual-scale schema (9 body + 8 head) & PNG round-trip', async () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.10.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.10.2');
   assert.equal(PORTRAIT_LAYERS_25D.length, 17);
   const bodyLayers = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass');
   const headLayers = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'head-pass');
@@ -123,9 +123,26 @@ test('v0.10.0 @holtjs/craft/portrait25d: 2-pass multimodal API client dispatches
     const bodyStr = String(init?.body ?? '');
     calls.push({ url: String(url), bodyText: bodyStr });
     const isBodyPass = bodyStr.includes('STEP 1 (BODY PASS');
+    const cropMatch = bodyStr.match(/crop=\[([0-9.,\s]+)\]/);
+    const activeCrop = cropMatch
+      ? (cropMatch[1]!.split(',').map((s) => Number(s.trim())) as [number, number, number, number])
+      : cropRect;
+    const cropDyn = (rgba: Uint8ClampedArray, w: number, h: number) => {
+      const x0 = Math.floor(activeCrop[0] * w);
+      const y0 = Math.floor(activeCrop[1] * h);
+      const x1 = Math.ceil(activeCrop[2] * w);
+      const y1 = Math.ceil(activeCrop[3] * h);
+      const cw = Math.max(1, x1 - x0);
+      const ch = Math.max(1, y1 - y0);
+      const out = new Uint8ClampedArray(cw * ch * 4);
+      for (let y = 0; y < ch; y++) {
+        out.set(rgba.subarray(((y0 + y) * w + x0) * 4, ((y0 + y) * w + x0 + cw) * 4), y * cw * 4);
+      }
+      return { width: cw, height: ch, rgba: out };
+    };
     const slice = isBodyPass ? procLayers.slice(0, 9) : procLayers.slice(9, 17);
     const parts = slice.flatMap((l) => {
-      const img = isBodyPass ? l : cropSub(l.rgba, l.width, l.height);
+      const img = isBodyPass ? l : cropDyn(l.rgba, l.width, l.height);
       return [
         { text: `Layer ${l.id}` },
         {
@@ -145,6 +162,21 @@ test('v0.10.0 @holtjs/craft/portrait25d: 2-pass multimodal API client dispatches
     };
   };
 
+  // Composite full 17-layer portrait reference so Gate 13 silhouette IoU verifies against the complete character
+  const fullRefRgba = new Uint8ClampedArray(160 * 160 * 4);
+  for (const layer of procLayers) {
+    for (let i = 0; i < 160 * 160; i++) {
+      const sa = layer.rgba[i * 4 + 3]! / 255;
+      if (sa <= 0.005) continue;
+      const da = fullRefRgba[i * 4 + 3]! / 255;
+      const oa = sa + da * (1 - sa);
+      fullRefRgba[i * 4] = Math.round((layer.rgba[i * 4]! * sa + fullRefRgba[i * 4]! * da * (1 - sa)) / oa);
+      fullRefRgba[i * 4 + 1] = Math.round((layer.rgba[i * 4 + 1]! * sa + fullRefRgba[i * 4 + 1]! * da * (1 - sa)) / oa);
+      fullRefRgba[i * 4 + 2] = Math.round((layer.rgba[i * 4 + 2]! * sa + fullRefRgba[i * 4 + 2]! * da * (1 - sa)) / oa);
+      fullRefRgba[i * 4 + 3] = Math.round(oa * 255);
+    }
+  }
+
   const decomposer = createMultimodalPortraitDecomposer25D({
     apiKey: 'test-token',
     fetchImpl: mockFetch,
@@ -153,7 +185,7 @@ test('v0.10.0 @holtjs/craft/portrait25d: 2-pass multimodal API client dispatches
     name: 'ApiIdol',
     preset: 'cyber-idol',
     decomposer,
-    referenceImage: { width: 160, height: 160, rgba: procLayers[9]!.rgba },
+    referenceImage: { width: 160, height: 160, rgba: fullRefRgba },
   });
   assert.equal(calls.length, 2);
   assert.equal(res.source, 'multimodal-api');

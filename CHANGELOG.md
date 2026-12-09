@@ -2,6 +2,26 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.10.2] - 2026-12-09
+
+### Added & Fixed
+- **Front-to-Back Occlusion-Aware Layer Registration, 2D-EDT 5px Chroma Despill & Gate 13 Reference Alignment (`@holtjs/craft/portrait25d`)**:
+  - Added `registerExtractedLayersToReference25D`, `decomposeCompositeSheetsToLayers25D`, `normalizeReferencePortrait25D`, and `detectHeadCropBoxNorm25D` aligning all 17 extracted layers against the reference portrait with smoothed coarse-to-fine pyramid matching, outward-normal exterior boundary contrast, automatic duplicate torso-sleeve carving (`0` four-arm overlaps), and automatic lower-chin collar-spill trimming on `face_base`.
+  - Upgraded `extractChromaKeyAlpha25D` (`ChromaKeyOptions25D`: `chromaTolerance`, `despillStrength`, `alphaTrimPx`, `chromaKeyHex`) with an exact 2D-EDT `5.0px` boundary band interior-guided color replacement pass that strips JPEG `4:2:0` magenta/green/cyan outline bleed even on fully opaque (`alpha = 1`) border pixels.
+  - Added **Gate 13 (`13-reference-rest-pose-alignment`)** to `verifyPortraitBundle25D(bundle, { referenceImage })`, enforcing `>= 72%` rest-pose silhouette IoU and `>= 75%` RGB consistency against the reference portrait.
+  - Added pure-TS baseline JPEG encoder `encodeJpegRgba25D` (`~85 KB` `768×768` reference upload instead of `~3 MB` PNG), per-request `timeoutMs` (`75s` default) + automatic HTTP retries (`maxHttpRetries = 2`), live `stderr` stage timing logs (`onProgress`), and `2×`-supersampled `384×384` `renderPortraitQaSheet25D` cells.
+- **Zero-API Local Fine-Tuning Workspace (`--repack` / `--tweak` / `--rekey`) & Single-Pass Redo (`--only-pass body|head`) in `craft rig-25d` (`@holtjs/craft/cli`)**:
+  - `craft rig-25d` now automatically persists editable `layers/<layerId>.png`, `raw/{reference,body-sheet,head-sheet}.jpg`, and `rig-layout.json` (`holt.portrait25d.layout.v1`) alongside `atlas.png`, `portrait25d.json`, and `contact-sheet.png`.
+  - Added `--repack` + `--tweak "<layer>:dx=...,dy=...,scale=...,visible=..."` (`parsePortraitLayerTweaks25D`, `applyPortraitLayoutTweaks25D`) for `< 0.5s` zero-API local re-packing after editing `rig-layout.json` or replacing any `layers/*.png`.
+  - Added `--repack --rekey` (`--despill`, `--chroma-tolerance`, `--alpha-trim`, `--chroma-key`) for `< 1s` zero-API local chroma re-extraction from cached `raw/*-sheet.*`, and `--only-pass body|head` (`--head-crop`, `--hint`) to re-run a single API pass while reusing the other cached sheet.
+  - Added `--api-key-env <VAR>`, `--api-key-stdin`, `--no-contact-sheet`, `preset: "custom"` metadata when `--in` is used, and structured `{ ok: false, command, error }` JSON on `stdout` whenever `--json` fails.
+
+## [0.10.1] - 2026-12-09
+
+### Added & Fixed
+- **Pure-TS Baseline/Progressive JPEG Decoder & Native `3×3` / `4×2` Chroma-Sheet Decomposition (`@holtjs/craft/portrait25d`)**:
+  - Added zero-dependency ISO/IEC 10918-1 `SOF0`/`SOF2` `4:2:0`/`4:4:4` JPEG RGBA decoder (`decodeJpegRgba25D`, `decodeImageRgbaAsync25D`), optimal chroma backdrop selector (`selectOptimalChromaKey25D`), `gemini-nano-banana-3` default model, and `craft rig-25d --help`.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added
