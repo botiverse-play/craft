@@ -3,18 +3,16 @@ import test from 'node:test';
 
 import {
   buildStylized3DPrompt,
-  createAi3dMcpTools,
   createCozyChibiVillagerGlb,
   createStylizedQuadrupedGlb,
   createTripo3DClient,
-  designChibiCharacterWithOar,
   inspectGlbBytes3D,
   normalizeGlbBytes3D,
+  parseChibiCharacterDesignSpec3D,
   prepareReferenceImageFor3D,
   runStylizedCharacterPipeline3D,
   type Ai3dFetchLike,
   type Ai3dHttpResponseLike,
-  type CraftOarSessionLike,
 } from '../src/ai3d.ts';
 
 function mockJsonRes(obj: unknown, status = 200): Ai3dHttpResponseLike {
@@ -242,74 +240,33 @@ test('v0.8.0 @holtjs/craft/ai3d: Tripo3D OpenAPI v3 Image -> Model -> Auto-Rig -
   assert.equal(rigCall.body.spec, 'tripo');
 });
 
-test('v0.8.0 @holtjs/craft/ai3d: @botiverse/oar multimodal vision designChibiCharacterWithOar & createAi3dMcpTools HostTool', async () => {
-  let receivedImages: ReadonlyArray<{ readonly path: string }> | undefined;
-  const observers = new Set<(ev: any) => void>();
-
-  const mockOarSession: CraftOarSessionLike = {
-    async prompt(_input, opts) {
-      receivedImages = opts?.images;
-      void Promise.resolve().then(() => {
-        for (const fn of observers) {
-          fn({
-            kind: 'text_delta',
-            agentPath: [],
-            text: JSON.stringify({
-              name: 'Clover',
-              subjectPrompt: 'friendly botanist with leaf sprout and sage apron',
-              headwear: 'leaf-sprout',
-              skinHex: '#ffe0c8',
-              hairHex: '#5c4033',
-              outfitHex: '#6ab089',
-              accentHex: '#f6bd60',
-            }),
-          });
-          fn({
-            kind: 'turn_ended',
-            agentPath: [],
-            outcome: { kind: 'completed' },
-          });
-        }
-      });
-      return { kind: 'accepted' };
-    },
-    events(fn) {
-      observers.add(fn);
-      return () => observers.delete(fn);
-    },
-  };
-
-  const design = await designChibiCharacterWithOar(mockOarSession, {
-    imagePath: '/tmp/reference-portrait.png',
-    userInstruction: 'Make a cozy plant-loving island villager',
-  });
-  assert.equal(receivedImages?.[0]?.path, '/tmp/reference-portrait.png');
+test('v0.9.0 @holtjs/craft/ai3d: runtime-agnostic parseChibiCharacterDesignSpec3D normalizes raw JSON blocks & custom villager colors', () => {
+  const rawResponse = `Here is the character design:
+\`\`\`json
+{
+  "name": "Clover",
+  "subjectPrompt": "friendly botanist with leaf sprout and sage apron",
+  "headwear": "leaf-sprout",
+  "skinHex": "#ffe0c8",
+  "hairHex": "#5c4033",
+  "outfitHex": "#6ab089",
+  "accentHex": "#f6bd60"
+}
+\`\`\``;
+  const design = parseChibiCharacterDesignSpec3D(rawResponse);
   assert.equal(design.name, 'Clover');
   assert.equal(design.headwear, 'leaf-sprout');
   assert.equal(design.outfitHex, '#6ab089');
 
-  // Execute `generate_stylized_character_glb` OAR MCP HostTool
-  let spawnedGlb: Uint8Array | null = null;
-  const mcpTools = createAi3dMcpTools({
-    onAssetGenerated({ glb }) {
-      spawnedGlb = glb;
-    },
+  const glb = createCozyChibiVillagerGlb({
+    name: design.name,
+    headwear: design.headwear,
+    skinHex: design.skinHex,
+    hairHex: design.hairHex,
+    outfitHex: design.outfitHex,
+    accentHex: design.accentHex,
   });
-  assert.equal(mcpTools.length, 1);
-  const outJson = await mcpTools[0]!.handler(
-    {
-      name: design.name,
-      subject: design.subjectPrompt,
-      headwear: design.headwear,
-      skinHex: design.skinHex,
-      hairHex: design.hairHex,
-      outfitHex: design.outfitHex,
-      accentHex: design.accentHex,
-    },
-    { signal: { aborted: false } },
-  );
-  const parsed = JSON.parse(outJson);
-  assert.equal(parsed.ok, true);
-  assert.equal(parsed.jointCount, 19);
-  assert.ok(spawnedGlb && spawnedGlb.byteLength > 2000);
+  const report = inspectGlbBytes3D(glb);
+  assert.equal(report.jointNames.length, 19);
+  assert.ok(glb.byteLength > 2000);
 });

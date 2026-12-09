@@ -75,7 +75,8 @@ try {
       `import { bakePixelDualGridSheet, bakePixelBlob47Sheet, bakeNormalMapRgba } from ${JSON.stringify(distFile('tilemap.js'))};`,
       `import { packSpriteAtlas } from ${JSON.stringify(distFile('atlas.js'))};`,
       `import { renderContactSheet } from ${JSON.stringify(distFile('inspect.js'))};`,
-      `import { STYLE_PRESETS_3D, buildStylized3DPrompt, prepareReferenceImageFor3D, extractReferenceImagePalette, inspectGlbBytes3D, normalizeGlbBytes3D, createCozyChibiVillagerGlb, createStylizedQuadrupedGlb, createTripo3DClient, runStylizedCharacterPipeline3D, designChibiCharacterWithOar, createAi3dMcpTools } from ${JSON.stringify(distFile('ai3d.js'))};`,
+      `import { STYLE_PRESETS_3D, buildStylized3DPrompt, prepareReferenceImageFor3D, extractReferenceImagePalette, inspectGlbBytes3D, normalizeGlbBytes3D, createCozyChibiVillagerGlb, createStylizedQuadrupedGlb, createTripo3DClient, runStylizedCharacterPipeline3D, parseChibiCharacterDesignSpec3D } from ${JSON.stringify(distFile('ai3d.js'))};`,
+      `import { CRAFT_CLI_VERSION, parseCraftCliArgs, runCraftCli, createInMemoryCraftCliIo } from ${JSON.stringify(distFile('cli.js'))};`,
       'type NotAny<T> = 0 extends (1 & T) ? never : true;',
       'const _ok: [',
       '  NotAny<PixelCanvas>,',
@@ -88,7 +89,7 @@ try {
       '  NotAny<ReturnType<typeof inspectGlbBytes3D>>,',
       '] = [true, true, true, true, true, true, true, true];',
       'export function verify(): typeof _ok {',
-      '  void Craft; void renderHdCharacterCell; void renderHdPropSprite; void renderHdPropSheet; void bakeHdDualGridSheet; void HD_ISO_PRESETS; void createThreeKit; void createThreeCharKit; void trimRenderedSprite; void addSilhouetteOutlineRgba; void registerThreeAtlasOnStage; void THREE_CRAFT_PALETTE; void derivePixelRamp; void compilePixelGrid; void encodePngRgba; void createRigState; void renderBodyAnimStrip; void renderDecorPropSheet; void PIXEL_FANTASY_PRESETS; void bakePixelBlob47Sheet; void bakeNormalMapRgba; void STYLE_PRESETS_3D; void buildStylized3DPrompt; void prepareReferenceImageFor3D; void extractReferenceImagePalette; void normalizeGlbBytes3D; void createCozyChibiVillagerGlb; void createStylizedQuadrupedGlb; void createTripo3DClient; void runStylizedCharacterPipeline3D; void designChibiCharacterWithOar; void createAi3dMcpTools;',
+      '  void Craft; void renderHdCharacterCell; void renderHdPropSprite; void renderHdPropSheet; void bakeHdDualGridSheet; void HD_ISO_PRESETS; void createThreeKit; void createThreeCharKit; void trimRenderedSprite; void addSilhouetteOutlineRgba; void registerThreeAtlasOnStage; void THREE_CRAFT_PALETTE; void derivePixelRamp; void compilePixelGrid; void encodePngRgba; void createRigState; void renderBodyAnimStrip; void renderDecorPropSheet; void PIXEL_FANTASY_PRESETS; void bakePixelBlob47Sheet; void bakeNormalMapRgba; void STYLE_PRESETS_3D; void buildStylized3DPrompt; void prepareReferenceImageFor3D; void extractReferenceImagePalette; void normalizeGlbBytes3D; void createCozyChibiVillagerGlb; void createStylizedQuadrupedGlb; void createTripo3DClient; void runStylizedCharacterPipeline3D; void parseChibiCharacterDesignSpec3D; void CRAFT_CLI_VERSION; void parseCraftCliArgs; void runCraftCli; void createInMemoryCraftCliIo;',
       '  return _ok;',
       '}',
     ].join('\n') + '\n',
@@ -116,6 +117,9 @@ for (const f of pkg.files ?? []) {
   if (!fs.existsSync(from)) throw new Error(`pack: lists ${f} in "files" but it does not exist`);
   fs.cpSync(from, path.join(out, f), { recursive: true });
   copied.push(f);
+}
+if (fs.existsSync(path.join(out, 'bin/craft.mjs'))) {
+  fs.chmodSync(path.join(out, 'bin/craft.mjs'), 0o755);
 }
 
 const {
