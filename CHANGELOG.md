@@ -2,6 +2,18 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.12.0] - 2026-12-09
+
+### Added & Changed
+- **Native Gemini `Interactions API` 10-Layer Registered `RGBA PNG` Decomposition (`POST /v1beta/interactions`, `Api-Revision: 2026-05-20`) (`@holtjs/craft/portrait25d` & `@holtjs/craft/cli`)**:
+  - `createMultimodalPortraitDecomposer25D` and `craft rig-25d` now default to `apiMode: 'interactions'`, requesting **10 full-canvas registered transparent `RGBA PNG` body layers at `2K`** (`thinking_level: "high"`) followed by **10 zoomed `1024×1024` (`1K`) facial `RGBA PNG` layers** cropped directly from Pass 1's measured `head_intact` bounding box (`max(w, h) * 1.16`), completely eliminating `3×3`/`4×2` grid slicing, chroma-key backdrop fringes, and heuristic registration search (`0.0px` pixel offset!).
+  - Added aspect-ratio page framing (`chooseInteractionsFrame25D`, `frameImageOnWhitePage25D`, `cropReturnedLayerFromPage25D`, `computeReferenceSquareFrameNorm25D`) across all 14 supported aspect ratios so `3:4`, `9:16`, `4:3`, and non-standard portrait dimensions preserve exact `1:1` isotropic proportions without horizontal stretching.
+  - Added `zeroTransparentNoiseAlpha25D` (`NATIVE_ALPHA_NOISE_FLOOR_25D = 16`), `buildInteractionsDecompositionPrompts25D` (strictly omitting backdrop color words in native transparent mode), `detectInteractionsHeadBoxPixels25D`, `ensureNativeNeckSeamOverlap25D` (erasing top V-notch chin strokes while extending hidden neck skin behind the jaw and collar), and `assembleInteractionsLayers25D`.
+- **Extended 19-Layer 3D Ear/Nose Parallax & Measured Alpha-Pixel Eye/Lash/Mouth Anatomy (`PORTRAIT_EXTENDED_LAYERS_25D`, `packPortraitBundle25D`)**:
+  - Added optional native-alpha `'ears'` (`depthOffset: -0.02`, tucking naturally behind the far cheek during `±30°` yaw) and `'nose'` (`depthOffset: +0.215`, 3D nose-bridge parallax) alongside all 17 core layers, 100% compatible with `@holtjs/stage`'s `deserializeCraftPortraitBundle25D` and `PortraitRigRenderer25D`.
+  - Measured per-eye `leftEyeCenter`, `rightEyeCenter`, `scleraRadii`, asymmetric `leftApRx`/`rightApRx`, and inner/outer canthus tilt directly from real `eye_sclera` alpha pixels, composited the artist's real Pass-2 `upper_lashes`, `lower_lashes`, and closed `mouth` pixels seamlessly onto bilinearly sampled `face_base` skin curtains (`0` color clamping, `0` synthetic catchlight circle overlay), and made `computeVertexDeformWeights25D` relative to measured `faceWorldRect` and layer bounds so `3:4` half-body necks and accessories deform naturally without collar detachment.
+  - Cached raw `raw/interactions-body-00..09.png` and `raw/interactions-face-00..09.png` + `layers/{upper_lashes,lower_lashes}.png` in `craft rig-25d`, enabling zero-API `--repack`, `--repack --rekey` (`0.0px` registration drift), `--tweak` across all 19 layer IDs, and single-pass `--only-pass body|head` (`360s` default timeout for `interactions`, full `--api-mode generate-content` backwards compatibility).
+
 ## [0.11.1] - 2026-12-09
 
 ### Fixed
