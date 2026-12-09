@@ -25,7 +25,7 @@ import {
   PORTRAIT_PRESETS_25D,
   PORTRAIT_VOWELS_25D,
   createMultimodalPortraitDecomposer25D,
-  decodePngRgbaAsync25D,
+  decodeImageRgbaAsync25D,
   renderPortraitQaSheet25D,
   runPortraitAutoRigPipeline25D,
   type PortraitPresetId25D,
@@ -39,7 +39,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.10.0';
+export const CRAFT_CLI_VERSION = '0.10.1';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -119,8 +119,39 @@ Examples:
   craft bake-pixel --preset keeperBody --dirs 4 --contact-sheet --out-dir ./assets/keeper
   craft bake-pixel --tileset blob47 --base-color "#94a3b8" --style stone_wall --out-dir ./assets/walls
   craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
+  craft rig-25d --in ./portrait.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./assets/hero25d
   craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
   craft inspect-glb ./raw.glb --normalize --height 1.35 --out ./normalized.glb --json
+
+Run "craft <command> --help" (e.g. "craft rig-25d --help") for command-specific flags.
+`;
+
+const RIG_25D_HELP_TEXT = `craft rig-25d (@holtjs/craft v${CRAFT_CLI_VERSION})
+Auto-rig a single 2D character portrait (PNG or JPEG) into a 17-layer (9 body + 8 zoomed 2x head)
+deformable 2.5D character bundle (atlas.png + portrait25d.json) and 6-pose extreme-angle QA sheet.
+
+Usage:
+  craft rig-25d --in <portrait.png|jpg> --api-key <token> --out-dir <dir> [options]
+  craft rig-25d --preset <scholar-mage|island-ranger|cyber-idol> --out-dir <dir> [options]
+
+Options:
+  --in <path>             Input 2D character portrait image (PNG or JPEG; also accepted as first positional arg)
+  --out-dir <dir>         Required output directory for atlas.png, portrait25d.json, and contact-sheet.png
+  --api-key <token>       API token for native Gemini generateContent image decomposition (x-goog-api-key)
+  --api-key-file <path>   Read API token from a local file path (alternative to --api-key)
+  --model <id>            Multimodal image model ID (default: gemini-nano-banana-3)
+  --endpoint <url>        Base v1beta endpoint URL (default: https://generativelanguage.googleapis.com/v1beta)
+  --name <name>           Character bundle identifier (default: input filename stem, or AstralScholar)
+  --hint <text>           Optional short character description hint for occluded-layer inpainting
+  --preset <id>           Procedural archetype (scholar-mage | island-ranger | cyber-idol)
+  --offline               Skip remote API decomposition and synthesize offline procedural layers
+  --contact-sheet         Render 6-pose extreme-angle & vowel QA sheet contact-sheet.png (default: true)
+  --json                  Print machine-readable JSON summary (including 12/12 QA gate report) to stdout
+
+Examples:
+  npx @holtjs/craft rig-25d --in ./character.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./out/hero25d --json
+  npx @holtjs/craft rig-25d --in ./character.jpg --api-key-file ./token.txt --name Hero --out-dir ./out/hero25d
+  npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./out/lyra25d
 `;
 
 function defaultJoinPath(...parts: string[]): string {
@@ -184,7 +215,8 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
   }
 
   if (!command || command === 'help' || boolFlag(flags, 'help')) {
-    io.writeStdout(HELP_TEXT);
+    const helpTopic = command === 'help' ? (positionals[0] ?? '') : command;
+    io.writeStdout(helpTopic === 'rig-25d' ? RIG_25D_HELP_TEXT : HELP_TEXT);
     return 0;
   }
 
@@ -688,36 +720,63 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         io.writeStderr('craft rig-25d: missing required --out-dir <directory>\n');
         return 1;
       }
-      await io.mkdirp(outDir);
 
       const rawPreset = strFlag(flags, 'preset', 'scholar-mage');
       const presetId: PortraitPresetId25D =
         rawPreset in PORTRAIT_PRESETS_25D ? (rawPreset as PortraitPresetId25D) : 'scholar-mage';
-      const name = strFlag(flags, 'name', 'AstralScholar');
-      const inPath = positionals[0] ?? strFlag(flags, 'in', '');
-      const apiKey = strFlag(flags, 'api-key', '');
+      const inPath = positionals[0] ?? strFlag(flags, 'in', strFlag(flags, 'input', ''));
+      const stemFromPath = inPath
+        ? inPath
+            .replace(/\\/g, '/')
+            .split('/')
+            .pop()!
+            .replace(/\.[^.]+$/, '') || 'Portrait25D'
+        : 'AstralScholar';
+      const name = strFlag(flags, 'name', stemFromPath);
+      const apiKeyFile = strFlag(flags, 'api-key-file', '');
+      let apiKey = strFlag(flags, 'api-key', '').trim();
+      if (!apiKey && apiKeyFile) {
+        const keyBytes = await io.readFile(apiKeyFile);
+        const G = globalThis as unknown as { TextDecoder?: new () => { decode(b: Uint8Array): string } };
+        const keyStr = G.TextDecoder
+          ? new G.TextDecoder().decode(keyBytes)
+          : Array.from(keyBytes, (b) => String.fromCharCode(b)).join('');
+        apiKey = keyStr.trim();
+      }
+      const offline = boolFlag(flags, 'offline', false);
+      if (inPath && !apiKey && !offline) {
+        io.writeStderr(
+          'craft rig-25d: --in <portrait> requires --api-key <token> (or --api-key-file <path>) for multimodal decomposition, or pass --offline for procedural fallback.\n',
+        );
+        return 1;
+      }
+      await io.mkdirp(outDir);
+
       const endpoint = strFlag(flags, 'endpoint', '');
-      const model = strFlag(flags, 'model', '');
+      const model = strFlag(flags, 'model', 'gemini-nano-banana-3');
+      const characterHint = strFlag(flags, 'hint', strFlag(flags, 'prompt', '')) || undefined;
       const resolutionPx = numFlag(flags, 'size', 384);
       const wantContact = boolFlag(flags, 'contact-sheet', true);
 
       let referenceImage: { width: number; height: number; rgba: Uint8ClampedArray } | undefined;
       if (inPath) {
         const refBytes = await io.readFile(inPath);
-        referenceImage = await decodePngRgbaAsync25D(refBytes);
+        referenceImage = await decodeImageRgbaAsync25D(refBytes);
       }
 
-      const decomposer = apiKey
-        ? createMultimodalPortraitDecomposer25D({
-            apiKey,
-            ...(endpoint ? { endpoint } : {}),
-            ...(model ? { model } : {}),
-          })
-        : null;
+      const decomposer =
+        apiKey && !offline
+          ? createMultimodalPortraitDecomposer25D({
+              apiKey,
+              model,
+              ...(endpoint ? { endpoint } : {}),
+            })
+          : null;
 
       const result = await runPortraitAutoRigPipeline25D({
         name,
         preset: presetId,
+        characterHint,
         resolutionPx,
         referenceImage,
         decomposer,
@@ -749,6 +808,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         name,
         preset: presetId,
         source: result.source,
+        ...(apiKey && !offline ? { model } : {}),
         atlasPath,
         jsonPath,
         ...(qaSheetPath ? { contactSheetPath: qaSheetPath } : {}),
@@ -760,12 +820,13 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         qaPassed: result.verification.passed,
         qaGatesPassed: result.verification.passedCount,
         qaGatesTotal: result.verification.totalGates,
+        failedGates: result.verification.gates.filter((g) => !g.passed),
       };
       emitOutput(
         io,
         asJson,
         payload,
-        `Auto-rigged 2.5D portrait "${name}" (${presetId}, ${result.source}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
+        `Auto-rigged 2.5D portrait "${name}" (${result.source}${apiKey && !offline ? `/${model}` : `/${presetId}`}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
       );
       return result.verification.passed ? 0 : 1;
     }
