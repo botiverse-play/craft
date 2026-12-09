@@ -332,7 +332,7 @@ function buildCompositeChromaSheet(
 }
 
 test('v0.10.1 @holtjs/craft/portrait25d: pure-TS JPEG decoder (4:2:0 & 4:4:4) + chroma-key despill', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.10.2');
+  assert.equal(CRAFT_CLI_VERSION, '0.11.0');
   const w = 64;
   const h = 48;
   const src = new Uint8ClampedArray(w * h * 4);

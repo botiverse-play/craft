@@ -52,7 +52,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.10.2';
+export const CRAFT_CLI_VERSION = '0.11.0';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -179,7 +179,7 @@ Options:
   --offline                   Skip remote API decomposition and synthesize offline procedural layers
   --repack                    Zero-API local rebuild from <out-dir>/layers/*.png + rig-layout.json (or cached raw/* sheets when chroma flags change)
   --rekey                     With --repack: re-slice & re-key all 17 layers from cached <out-dir>/raw/*-sheet.* locally (0 API calls)
-  --tweak <expr>              Per-layer offset/scale/visibility adjustments, e.g. "collar_ribbon:dy=0.03,scale=1.15;back_hair:sy=0.88;cloak_back:visible=false"
+  --tweak <expr>              Idempotent per-layer offset/scale/visibility tweaks (dx > 0 = right, dy > 0 = up; preserves base placementBoxNorm in rig-layout.json), e.g. "collar_ribbon:dy=0.03,scale=1.15;back_hair:sy=0.88;cloak_back:visible=false"
   --despill <0..2>            2D-EDT 5px boundary chroma-spill suppression strength (default: 1.15)
   --chroma-tolerance <0.4..2> Background chroma-key distance tolerance multiplier (default: 1.0)
   --alpha-trim <0..3>         Outer chroma-contaminated fringe trim in pixels (default: 0.85)
@@ -902,10 +902,10 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
       if (inPath) {
         const refBytes = await io.readFile(inPath);
         referenceImage = await decodeImageRgbaAsync25D(refBytes);
-        const normRef = normalizeReferencePortrait25D(referenceImage, 768);
+        const normRef = normalizeReferencePortrait25D(referenceImage, 1024);
         await io.writeFile(
           io.joinPath(rawDir, 'reference.jpg'),
-          encodeJpegRgba25D(normRef.width, normRef.height, normRef.rgba, { quality: 90 }),
+          encodeJpegRgba25D(normRef.width, normRef.height, normRef.rgba, { quality: 92 }),
         );
       } else {
         const cachedRef = await findCachedRaw('reference');
@@ -928,11 +928,12 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           io.writeStderr(`[craft rig-25d] re-keying 17 layers locally from ${rawDir} (despill=${chromaOptions.despillStrength}, tol=${chromaOptions.chromaTolerance}, trim=${chromaOptions.alphaTrimPx}, 0 API calls)...\n`);
           const bodySheet = await decodeImageRgbaAsync25D(cachedBodyBytes);
           const headSheet = await decodeImageRgbaAsync25D(cachedHeadBytes);
-          const normRef = referenceImage ? normalizeReferencePortrait25D(referenceImage, 768) : undefined;
+          const normRef = referenceImage ? normalizeReferencePortrait25D(referenceImage, 1024) : undefined;
           rawLayers = decomposeCompositeSheetsToLayers25D({
             bodySheet,
             headSheet,
             normRef,
+            headCropBoxNorm,
             chromaOptions,
           });
           repackSource = 'local-rekey';
@@ -959,30 +960,36 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           }
         }
 
-        // Merge saved rig-layout.json tweaks (offset/scale/visible) + new CLI `--tweak` overrides
-        const mergedTweaks: Partial<Record<PortraitLayerId25D, PortraitLayerTweakSpec25D>> = {};
-        if (existingLayout && repackSource === 'local-repack') {
-          for (const spec of PORTRAIT_LAYERS_25D) {
-            const entry = existingLayout.layers[spec.id];
-            if (entry) {
-              mergedTweaks[spec.id] = {
-                offset: entry.offset,
-                scale: entry.scale,
-                visible: entry.visible,
-              };
-            }
+        // Merge saved rig-layout.json tweaks (offset/scale/visible) + new CLI `--tweak` overrides idempotently!
+        // `placementBoxNorm` in `rig-layout.json` ALWAYS remains the immutable auto-registered rest box, while
+        // `offset` (`dx > 0` right, `dy > 0` up), `scale`, and `visible` store active user adjustments cleanly.
+        const effectiveTweaks: Partial<Record<PortraitLayerId25D, PortraitLayerTweakSpec25D>> = {};
+        for (const spec of PORTRAIT_LAYERS_25D) {
+          const prevEntry = existingLayout?.layers[spec.id];
+          const cliTw = cliTweaks?.[spec.id];
+          if (cliTw) {
+            effectiveTweaks[spec.id] = {
+              offset: cliTw.offset ?? prevEntry?.offset ?? [0, 0],
+              scale: cliTw.scale ?? prevEntry?.scale ?? [1, 1],
+              visible: cliTw.visible ?? prevEntry?.visible ?? true,
+              ...(cliTw.placementBoxNorm ? { placementBoxNorm: cliTw.placementBoxNorm } : {}),
+            };
+          } else if (prevEntry) {
+            effectiveTweaks[spec.id] = {
+              offset: prevEntry.offset ?? [0, 0],
+              scale: prevEntry.scale ?? [1, 1],
+              visible: prevEntry.visible ?? true,
+            };
           }
-        }
-        let tweakedLayers = applyPortraitLayoutTweaks25D(rawLayers, mergedTweaks);
-        if (cliTweaks) {
-          tweakedLayers = applyPortraitLayoutTweaks25D(tweakedLayers, cliTweaks);
         }
 
         if (repackSource === 'local-rekey') {
-          for (const l of tweakedLayers) {
+          for (const l of rawLayers) {
             await io.writeFile(io.joinPath(layersDir, `${l.id}.png`), encodePngRgba(l.width, l.height, l.rgba));
           }
         }
+
+        const tweakedLayers = applyPortraitLayoutTweaks25D(rawLayers, effectiveTweaks);
 
         const bundle = packPortraitBundle25D(tweakedLayers, {
           name,
@@ -997,6 +1004,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         await io.writeFile(atlasPath, atlasPng);
         await io.writeFile(jsonPath, encodeUtf8Bytes(JSON.stringify(metadataJson, null, 2) + '\n'));
 
+        const round4 = (v: number) => Math.round(v * 10000) / 10000;
         const updatedLayout: PortraitLayoutFile25D = {
           format: 'holt.portrait25d.layout.v1',
           name,
@@ -1005,16 +1013,21 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           headCropBoxNorm,
           chromaOptions,
           layers: Object.fromEntries(
-            tweakedLayers.map((l) => [
-              l.id,
-              {
-                file: `layers/${l.id}.png`,
-                placementBoxNorm: (l.placementBoxNorm ?? [0, 0, 1, 1]).map((v) => Math.round(v * 10000) / 10000) as unknown as readonly [number, number, number, number],
-                offset: [0, 0] as const,
-                scale: [1, 1] as const,
-                visible: l.rgba.some((v, idx) => idx % 4 === 3 && v > 10),
-              },
-            ]),
+            rawLayers.map((baseLayer) => {
+              const tw = effectiveTweaks[baseLayer.id];
+              const baseBox = tw?.placementBoxNorm ?? baseLayer.placementBoxNorm ?? [0, 0, 1, 1];
+              const hasOpaque = baseLayer.rgba.some((v, idx) => idx % 4 === 3 && v > 10);
+              return [
+                baseLayer.id,
+                {
+                  file: `layers/${baseLayer.id}.png`,
+                  placementBoxNorm: baseBox.map(round4) as unknown as readonly [number, number, number, number],
+                  offset: [round4(tw?.offset?.[0] ?? 0), round4(tw?.offset?.[1] ?? 0)] as const,
+                  scale: [round4(tw?.scale?.[0] ?? 1), round4(tw?.scale?.[1] ?? 1)] as const,
+                  visible: tw?.visible !== undefined ? Boolean(tw.visible && hasOpaque) : hasOpaque,
+                },
+              ];
+            }),
           ) as PortraitLayoutFile25D['layers'],
         };
         await io.writeFile(layoutPath, encodeUtf8Bytes(JSON.stringify(updatedLayout, null, 2) + '\n'));
