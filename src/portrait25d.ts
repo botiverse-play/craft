@@ -208,7 +208,7 @@ export function buildDualScaleDecompositionPrompts25D(
   const bodyPassPrompt = [
     `STEP 1 (BODY PASS · ${bodyRes}x${bodyRes} 3x3 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background): Decompose ONLY the character's body and rear hair from the reference portrait into a single uniform borderless 3-column by 3-row (3x3) sprite sheet containing ${bodySpecs.length} isolated parts in exact reading order (left-to-right, top-to-bottom), omitting the head/face for Step 2.${hint}`,
     'IN-PLACE 1:1 COORDINATE LOCK: Treat every cell in the 3x3 grid as an exact 1:1 miniature copy of the full square reference canvas — draw each isolated part at its EXACT original relative scale and in-frame (x, y) position within its cell (do NOT recenter, zoom, enlarge, or rotate isolated parts inside their cells).',
-    'CRITICAL PART SEPARATION RULES: (1) `torso` MUST BE COMPLETELY SLEEVELESS / ARMLESS — remove both left and right arms/sleeves at the shoulder seams (put sleeves ONLY in `arm_left` and `arm_right`, NEVER duplicate sleeves onto `torso`), and inpaint `torso` cleanly behind any scarf or bag strap; (2) keep `back_hair` at its EXACT original hair length (do NOT stretch a short bob into long hair); (3) `neck` must be a smooth bare vertical skin column extended upward behind the jaw with ZERO drawn horizontal chin line; (4) keep `collar_ribbon` (scarf/tie/ribbon) at its full natural shoulder/neck shape.',
+    'CRITICAL PART SEPARATION RULES: (1) `torso` MUST BE COMPLETELY SLEEVELESS / ARMLESS — remove both left and right arms/sleeves at the shoulder seams (put sleeves ONLY in `arm_left` and `arm_right`, NEVER duplicate sleeves onto `torso`), and inpaint `torso` cleanly behind any scarf or bag strap; (2) `back_hair` MUST BE A SOLID CONTINUOUS FILLED REAR HAIR SILHOUETTE at its exact original hair length (fill the entire area behind the head/face with continuous rear hair shading — NEVER leave a hollow face cutout hole inside `back_hair`, and do NOT stretch a short bob into long hair); (3) `neck` must be a smooth bare vertical skin column extended upward behind the jaw with ZERO drawn horizontal chin line; (4) keep `collar_ribbon` (scarf/tie/ribbon) at its full natural shoulder/neck shape.',
     `Fill the entire background of all 9 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns. If an optional accessory (such as cloak_back, collar_ribbon, or shoulder_accessories) does not exist on this character, leave that cell completely solid ${chromaKeyHex}.`,
     'Exact 3x3 cell assignment (Row 1 Col 1 -> Row 3 Col 3):',
     ...bodySpecs.map(
@@ -221,7 +221,7 @@ export function buildDualScaleDecompositionPrompts25D(
   const headPassPrompt = [
     `STEP 2 (2x HEAD CLOSE-UP PASS · ${headRes}x${headRes} 4x2 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background, crop=[${crop.map((v) => v.toFixed(2)).join(', ')}]): Decompose the zoomed head portrait into a single uniform borderless 4-column by 2-row (4x2) sprite sheet containing ${headSpecs.length} isolated facial & front-hair parts in exact reading order (left-to-right, top-to-bottom).${hint}`,
     'IN-PLACE 1:1 COORDINATE LOCK: Treat every cell in the 4x2 grid as an exact 1:1 miniature copy of the input head-crop frame — draw each isolated facial/hair part at its EXACT original relative scale and (x, y) position within its cell (do NOT recenter or enlarge eyes, brows, or mouth to fill the cell).',
-    'CRITICAL PART SEPARATION RULES: (1) `face_base` MUST BE BARE FACIAL SKIN + EARS ONLY — completely erase ALL hair (zero bangs, zero side-hair, zero rear hair), erase ALL neck/scarf/collar clothing, and erase eyes/brows/mouth from `face_base`, leaving ONLY the smooth skin-inpainted face oval and left/right ears; (2) `eye_sclera` must contain clean bright left and right eye whites + eyelash frames; (3) `iris_left` and `iris_right` must be clean isolated viewer-left and viewer-right round iris+pupil discs without white catchlights; (4) `front_hair` must contain ONLY bangs and cheek-framing side locks.',
+    'CRITICAL PART SEPARATION RULES: (1) `face_base` MUST BE BARE FACIAL SKIN + EARS ONLY — completely erase ALL hair (zero bangs, zero side-hair, zero rear hair), erase ALL neck/scarf/collar clothing, and erase eyes/brows/mouth from `face_base`, leaving ONLY the smooth skin-inpainted face oval and left/right ears (keep the top forehead curve strictly below the hair crown — do NOT draw an oversized bald cranium dome higher than the hair); (2) `eye_sclera` must contain clean bright left and right eye whites + eyelash frames; (3) `iris_left` and `iris_right` must be clean isolated viewer-left and viewer-right round iris+pupil discs without white catchlights; (4) `front_hair` must contain ONLY bangs and cheek-framing side locks.',
     `Fill the entire background of all 8 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns.`,
     'Exact 4x2 cell assignment (Row 1 Col 1..4, Row 2 Col 1..4):',
     ...headSpecs.map(
@@ -1916,7 +1916,7 @@ export function normalizeReferencePortrait25D(
   return { width: side, height: side, rgba: out };
 }
 
-interface ReferenceRegistrationGrid25D {
+export interface ReferenceRegistrationGrid25D {
   readonly size: number;
   readonly r: Float32Array;
   readonly g: Float32Array;
@@ -2113,6 +2113,7 @@ function matchLayerBoxToReferenceGrid25D(
     readonly hRange: readonly [number, number];
     readonly aspectRange?: readonly [number, number];
     readonly topYRange?: readonly [number, number];
+    readonly maxBottomY?: number;
     readonly minWidthNorm?: number;
     readonly maxWidthNorm?: number;
   },
@@ -2246,6 +2247,10 @@ function matchLayerBoxToReferenceGrid25D(
       if (tightTopY < search.topYRange[0]) return 1e5 + (search.topYRange[0] - tightTopY) * 1e4;
       if (tightTopY > search.topYRange[1]) return 1e5 + (tightTopY - search.topYRange[1]) * 1e4;
     }
+    const tightBotY = cy + tightHNorm * 0.5;
+    if (search.maxBottomY !== undefined && tightBotY > search.maxBottomY) {
+      return 1e5 + (tightBotY - search.maxBottomY) * 1e4;
+    }
 
     const refR = useCoarseRgb ? grid.coarseR : grid.r;
     const refG = useCoarseRgb ? grid.coarseG : grid.g;
@@ -2317,7 +2322,7 @@ function matchLayerBoxToReferenceGrid25D(
     const hidePenalty = visFrac < 0.10 ? (0.10 - visFrac) * 180 : 0;
     const coverageReward = 7.2 * ((tightHNorm - search.hRange[0]) / hSpan);
     const priorPenalty = priorValid
-      ? (Math.abs(cx - priorCx) + Math.abs(cy - priorCy) + Math.abs(tightHNorm - priorTightH)) * 4.5
+      ? (Math.abs(cx - priorCx) + Math.abs(cy - priorCy) + Math.abs(tightHNorm - priorTightH)) * 6.5
       : 0;
     return errSum / Math.max(1e-5, wSum) + haloPenalty + hidePenalty + priorPenalty - coverageReward;
   };
@@ -2580,6 +2585,7 @@ export function registerExtractedLayersToReference25D(
       hRange: [number, number];
       aspectRange?: [number, number];
       topYRange?: [number, number];
+      maxBottomY?: number;
       minWidthNorm?: number;
       maxWidthNorm?: number;
     },
@@ -2625,13 +2631,20 @@ export function registerExtractedLayersToReference25D(
   stampOccluder('shoulder_accessories');
   stampOccluder('collar_ribbon');
 
-  // Stage B: Register `face_base` with bangs & scarf masked out so forehead/chin occlusion never shrinks the face!
+  // Stage B: Register `face_base` with bangs & scarf masked out: allow Gemini's tall bald skull dome to align at its
+  // true 1:1 facial landmark height (`topY >= headTopY - 0.045`, trimmed cleanly afterward by `trimFaceBaseCrownUnderHair25D`),
+  // while capping `cyRange` strictly above the shoulders so `face_base` can NEVER drop onto a beige jacket (`torso`)!
+  const fhH = Math.max(0.18, fhBox[3] - fhBox[1]);
+  const collarBoxPre = byId.get('collar_ribbon')?.placementBoxNorm;
+  const collarTopPre = collarBoxPre && isReal('collar_ribbon') ? collarBoxPre[1] : fhBox[3];
   registerOne(
     'face_base',
     {
-      cxRange: [headMidX - 0.08, headMidX + 0.08],
-      cyRange: [headTopY + 0.10, headTopY + 0.36],
-      hRange: [Math.max(0.18, hairW * 0.58), Math.min(0.54, hairW * 1.18)],
+      cxRange: [headMidX - 0.07, headMidX + 0.07],
+      cyRange: [headTopY + Math.min(0.07, fhH * 0.18), headTopY + Math.min(0.24, fhH * 0.64)],
+      hRange: [Math.max(0.18, hairW * 0.56), Math.min(0.50, hairW * 1.10)],
+      topYRange: [Math.max(0, headTopY - 0.045), headTopY + Math.min(0.15, fhH * 0.38)],
+      maxBottomY: Math.max(headTopY + 0.24, Math.min(fhBox[3] + 0.025, collarTopPre + 0.045)),
       minWidthNorm: hairW * 0.56,
     },
     true,
@@ -2849,20 +2862,256 @@ export function registerExtractedLayersToReference25D(
     byId.set('mouth', { ...mouth, placementBoxNorm: mouthBox });
   }
 
-  // 6. Synthesize clean shaded cylindrical neck plug (erases any model-drawn chin line on `neck`!)
+  // 6. Post-registration anatomical hair & cranium polish:
+  //    - Clip any excess bald skull dome on `face_base` above the `(front_hair U back_hair)` crown contour (zero bald forehead strip!),
+  //    - Inpaint hollow face-cutout holes inside `back_hair` so `+-28 deg` head turns reveal thick continuous rear hair,
+  //    - Synthesize clean shaded cylindrical neck plug (erases any model-drawn chin line on `neck`!).
+  const regFrontHair = byId.get('front_hair');
+  let regBackHair = byId.get('back_hair');
+  let curFace = byId.get('face_base');
+  if (regBackHair && isReal('back_hair') && curFace?.placementBoxNorm) {
+    regBackHair = fillBackHairInteriorHollow25D(regBackHair, curFace.placementBoxNorm);
+    byId.set('back_hair', regBackHair);
+  }
+  if (curFace && isReal('face_base')) {
+    curFace = trimFaceBaseCrownUnderHair25D(
+      curFace,
+      isReal('front_hair') ? regFrontHair : undefined,
+      isReal('back_hair') ? regBackHair : undefined,
+      grid,
+    );
+    byId.set('face_base', curFace);
+  }
   const curNeck = byId.get('neck');
-  const curFace = byId.get('face_base');
   if (curNeck && curFace && isReal('face_base')) {
     byId.set('neck', ensureNeckChinPlug25D(curNeck, curFace));
   }
 
-  // 7. Full-Resolution Optical Anchor Stack: locks unoccluded visible rest pixels directly to crisp `normRef` original art
-  // and propagates a smooth diffused color-bias field into occluded inpainted areas!
+  // 7. Zero-Mosaic Full-Resolution Optical Polish: smoothly upsamples extracted layers to reference pixel density
+  // and sharpens strictly unoccluded front-most lineart without ANY coarse spatial block grid or base-layer ghosting!
   const ordered = PORTRAIT_LAYERS_25D.map((s) => byId.get(s.id)!);
   if (normRef.width >= 200 && normRef.height >= 200) {
     return applyOpticalAnchorStack25D(ordered, normRef, extractedMask);
   }
   return ordered;
+}
+
+/**
+ * Smoothly feathers away any excess bald cranium pixels on `face_base` that protrude above the `(front_hair U back_hair)`
+ * top crown contour or outside `normRef`'s foreground silhouette, while preserving full forehead skin underneath bangs.
+ */
+export function trimFaceBaseCrownUnderHair25D(
+  faceLayer: RawPortraitLayerRgba25D,
+  frontHair?: RawPortraitLayerRgba25D,
+  backHair?: RawPortraitLayerRgba25D,
+  refGrid?: ReferenceRegistrationGrid25D,
+): RawPortraitLayerRgba25D {
+  const fb = faceLayer.placementBoxNorm;
+  if (!fb) return faceLayer;
+  const fw = faceLayer.width;
+  const fh = faceLayer.height;
+  const bwNorm = Math.max(1e-4, fb[2] - fb[0]);
+  const bhNorm = Math.max(1e-4, fb[3] - fb[1]);
+
+  const sampleHairTopVAtU = (hair: RawPortraitLayerRgba25D | undefined, uNorm: number): number => {
+    const hb = hair?.placementBoxNorm;
+    if (!hair || !hb) return Infinity;
+    const hbw = Math.max(1e-4, hb[2] - hb[0]);
+    const hbh = Math.max(1e-4, hb[3] - hb[1]);
+    if (uNorm < hb[0] - 0.015 || uNorm > hb[2] + 0.015) return Infinity;
+    const cxCenter = Math.round(((uNorm - hb[0]) / hbw) * (hair.width - 1));
+    const halfWin = Math.max(1, Math.round(hair.width * 0.025));
+    let bestRow = Infinity;
+    for (let dx = -halfWin; dx <= halfWin; dx++) {
+      const hx = Math.max(0, Math.min(hair.width - 1, cxCenter + dx));
+      const maxScanY = Math.min(hair.height, Math.ceil(hair.height * 0.55));
+      for (let hy = 0; hy < maxScanY; hy++) {
+        if (hair.rgba[(hy * hair.width + hx) * 4 + 3]! >= 110) {
+          if (hy < bestRow) bestRow = hy;
+          break;
+        }
+      }
+    }
+    if (!Number.isFinite(bestRow)) return Infinity;
+    return hb[1] + ((bestRow + 0.5) / hair.height) * hbh;
+  };
+
+  // Precompute per-column hair crown top `vNorm`
+  const colHairTopV = new Float32Array(fw);
+  let validCols = 0;
+  let minGlobalHairTop = Infinity;
+  for (let x = 0; x < fw; x++) {
+    const uNorm = fb[0] + ((x + 0.5) / fw) * bwNorm;
+    const topF = sampleHairTopVAtU(frontHair, uNorm);
+    const topB = sampleHairTopVAtU(backHair, uNorm);
+    const topH = Math.min(topF, topB);
+    colHairTopV[x] = topH;
+    if (Number.isFinite(topH)) {
+      validCols++;
+      if (topH < minGlobalHairTop) minGlobalHairTop = topH;
+    }
+  }
+  if (validCols === 0 && !refGrid) return faceLayer;
+
+  const out = new Uint8ClampedArray(faceLayer.rgba);
+  const maxCheckY = Math.min(fh, Math.ceil(fh * 0.52));
+  const insetNorm = 0.014; // keep `face_base` tucked 1.4% below outer hair crown top
+  const featherNorm = 0.014;
+
+  for (let x = 0; x < fw; x++) {
+    const uNorm = fb[0] + ((x + 0.5) / fw) * bwNorm;
+    const colTop = Number.isFinite(colHairTopV[x]!) ? colHairTopV[x]! : minGlobalHairTop;
+    const cutV = Number.isFinite(colTop) ? colTop + insetNorm : -1;
+    for (let y = 0; y < maxCheckY; y++) {
+      const i4 = (y * fw + x) * 4;
+      const a0 = out[i4 + 3]!;
+      if (a0 === 0) continue;
+      const vNorm = fb[1] + ((y + 0.5) / fh) * bhNorm;
+      let keepMul = 1.0;
+      if (cutV > 0) {
+        keepMul = Math.min(keepMul, smoothstep(cutV, cutV + featherNorm, vNorm));
+      }
+      if (refGrid && vNorm < fb[1] + bhNorm * 0.36) {
+        const gx = Math.min(refGrid.size - 1, Math.max(0, Math.floor(uNorm * refGrid.size)));
+        const gy = Math.min(refGrid.size - 1, Math.max(0, Math.floor(vNorm * refGrid.size)));
+        if (refGrid.fg[gy * refGrid.size + gx]! === 0) {
+          keepMul = 0;
+        }
+      }
+      if (keepMul < 0.999) {
+        out[i4 + 3] = Math.round(a0 * keepMul);
+      }
+    }
+  }
+  return { ...faceLayer, rgba: out };
+}
+
+/**
+ * Detects and smoothly inpaints hollow face/neck cutouts inside `back_hair` (when an image model draws a front-hair-like
+ * arch with an empty face hole in the middle), ensuring `+-28 deg` head turns always have continuous rear hair behind the cheeks.
+ */
+export function fillBackHairInteriorHollow25D(
+  backHair: RawPortraitLayerRgba25D,
+  faceBoxNorm: readonly [number, number, number, number],
+): RawPortraitLayerRgba25D {
+  const hb = backHair.placementBoxNorm;
+  const bw = backHair.width;
+  const bh = backHair.height;
+  if (!hb || bw < 20 || bh < 20) return backHair;
+  const hbh = Math.max(1e-4, hb[3] - hb[1]);
+  const fillTopV = Math.max(hb[1], faceBoxNorm[1] - 0.01);
+  const fillBotV = Math.min(hb[3], faceBoxNorm[3] + 0.045);
+  if (fillBotV <= fillTopV + 0.02) return backHair;
+
+  const out = new Uint8ClampedArray(backHair.rgba);
+  const filledTag = new Uint8Array(bw * bh);
+  let filledPixels = 0;
+
+  for (let y = 0; y < bh; y++) {
+    const vNorm = hb[1] + ((y + 0.5) / bh) * hbh;
+    if (vNorm < fillTopV || vNorm > fillBotV) continue;
+
+    // Locate left hair strand `[leftOuter .. leftInner]` and right hair strand `[rightInner .. rightOuter]`
+    let leftOuter = -1;
+    for (let x = 0; x < bw; x++) {
+      if (backHair.rgba[(y * bw + x) * 4 + 3]! >= 165) {
+        leftOuter = x;
+        break;
+      }
+    }
+    if (leftOuter < 0) continue;
+
+    let rightOuter = -1;
+    for (let x = bw - 1; x >= 0; x--) {
+      if (backHair.rgba[(y * bw + x) * 4 + 3]! >= 165) {
+        rightOuter = x;
+        break;
+      }
+    }
+    if (rightOuter <= leftOuter + 8) continue;
+
+    let leftInner = leftOuter;
+    while (leftInner + 1 < rightOuter && backHair.rgba[(y * bw + leftInner + 1) * 4 + 3]! >= 110) {
+      leftInner++;
+    }
+    let rightInner = rightOuter;
+    while (rightInner - 1 > leftInner && backHair.rgba[(y * bw + rightInner - 1) * 4 + 3]! >= 110) {
+      rightInner--;
+    }
+    if (rightInner <= leftInner + 4) continue; // already solid on this scanline!
+
+    const lSampleX = Math.max(leftOuter, leftInner - Math.min(5, Math.floor((leftInner - leftOuter) * 0.5)));
+    const rSampleX = Math.min(rightOuter, rightInner + Math.min(5, Math.floor((rightOuter - rightInner) * 0.5)));
+    const li4 = (y * bw + lSampleX) * 4;
+    const ri4 = (y * bw + rSampleX) * 4;
+    const lR = backHair.rgba[li4]!;
+    const lG = backHair.rgba[li4 + 1]!;
+    const lB = backHair.rgba[li4 + 2]!;
+    const rR = backHair.rgba[ri4]!;
+    const rG = backHair.rgba[ri4 + 1]!;
+    const rB = backHair.rgba[ri4 + 2]!;
+
+    const botFade = 1 - smoothstep(faceBoxNorm[3] - 0.005, fillBotV, vNorm);
+    const targetAlpha = Math.round(255 * botFade);
+    if (targetAlpha < 16) continue;
+
+    const spanStart = Math.max(leftOuter + 1, leftInner - 2);
+    const spanEnd = Math.min(rightOuter - 1, rightInner + 2);
+    const spanLen = Math.max(1, spanEnd - spanStart);
+    for (let x = spanStart; x <= spanEnd; x++) {
+      const t = (x - spanStart) / spanLen;
+      // Subtle 0.89x rear-interior shadow depth so filled back-hair reads naturally behind the bright face oval
+      const depthShade = 0.96 - 0.08 * Math.sin(t * Math.PI);
+      const fillR = Math.round((lR * (1 - t) + rR * t) * depthShade);
+      const fillG = Math.round((lG * (1 - t) + rG * t) * depthShade);
+      const fillB = Math.round((lB * (1 - t) + rB * t) * depthShade);
+      const pi4 = (y * bw + x) * 4;
+      const oldA = out[pi4 + 3]!;
+      if (oldA < targetAlpha) {
+        const keepT = oldA / 255;
+        out[pi4] = Math.round(out[pi4]! * keepT + fillR * (1 - keepT));
+        out[pi4 + 1] = Math.round(out[pi4 + 1]! * keepT + fillG * (1 - keepT));
+        out[pi4 + 2] = Math.round(out[pi4 + 2]! * keepT + fillB * (1 - keepT));
+        out[pi4 + 3] = targetAlpha;
+        filledTag[y * bw + x] = 1;
+        filledPixels++;
+      }
+    }
+  }
+
+  // Vertically smooth filled interior scanlines (`9-tap` box pass) so filled rear hair has silky vertical strand continuity
+  if (filledPixels > 0) {
+    const smoothed = new Uint8ClampedArray(out);
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        if (!filledTag[y * bw + x]!) continue;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let wSum = 0;
+        for (let dy = -6; dy <= 6; dy++) {
+          const ny = Math.max(0, Math.min(bh - 1, y + dy));
+          const ni4 = (ny * bw + x) * 4;
+          const a = out[ni4 + 3]!;
+          if (a > 32) {
+            sr += out[ni4]! * a;
+            sg += out[ni4 + 1]! * a;
+            sb += out[ni4 + 2]! * a;
+            wSum += a;
+          }
+        }
+        if (wSum > 0) {
+          const i4 = (y * bw + x) * 4;
+          smoothed[i4] = Math.round(sr / wSum);
+          smoothed[i4 + 1] = Math.round(sg / wSum);
+          smoothed[i4 + 2] = Math.round(sb / wSum);
+        }
+      }
+    }
+    return { ...backHair, rgba: smoothed };
+  }
+
+  return backHair;
 }
 
 /**
@@ -2983,12 +3232,12 @@ function resampleRgbaBilinear25D(
 }
 
 /**
- * Full-Resolution Optical Anchor Stack:
- * 1) Upsamples extracted sprite layers to match `normRef`'s crisp pixel density (up to `576px` per part),
- * 2) Anchors unoccluded front-visible rest pixels (`aboveAlpha < 0.06`, interior `>= 2px` from alpha silhouette)
- *    directly to `normRef`'s original artist lineart & shading,
- * 3) Diffuses a smooth `16x16` Laplace color-bias field into occluded inpainted areas (forehead under bangs,
- *    sleeveless torso under scarf/strap) so animated parts reveal zero color or value seam!
+ * Zero-Mosaic Full-Resolution Optical Polish:
+ * 1) Smoothly bilinear-upsamples extracted sprite layers toward `normRef` pixel density (up to `576px`),
+ * 2) Sharpens strictly front-most unoccluded layers (`front_hair`, `shoulder_accessories`, `collar_ribbon`, `outfit_front`,
+ *    `arm_left`, `arm_right`) where `aboveAlpha < 0.02`, `>= 3px` inside opaque silhouette, and `diff <= 26`,
+ * 3) Preserves occluded/inpainted base layers (`face_base`, `torso`, `cloak_back`, `back_hair`) 100% smooth and mosaic-free
+ *    (ZERO spatial block bias grids, ZERO reference pixel pasting onto bare skin or sleeveless vests!).
  */
 export function applyOpticalAnchorStack25D(
   layers: readonly RawPortraitLayerRgba25D[],
@@ -3003,31 +3252,24 @@ export function applyOpticalAnchorStack25D(
   const byId = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
   for (const l of layers) byId.set(l.id, l);
 
-  // Exclusion zones on `face_base` so animated eyes, brows, and mouth NEVER stamp static strokes onto bare facial skin!
-  const featureBoxes: Array<readonly [number, number, number, number]> = [];
-  for (const fid of ['eye_sclera', 'iris_left', 'iris_right', 'eyebrows', 'mouth'] as const) {
-    const fb = byId.get(fid)?.placementBoxNorm;
-    if (fb) {
-      const padX = (fb[2] - fb[0]) * 0.14;
-      const padY = (fb[3] - fb[1]) * 0.24;
-      featureBoxes.push([fb[0] - padX, fb[1] - padY, fb[2] + padX, fb[3] + padY]);
-    }
-  }
-
-  const ANCHORABLE = new Set<PortraitLayerId25D>([
+  // Only genuinely front-visible layers receive crisp reference lineart locking;
+  // inpainted base layers (`face_base`, `torso`, `cloak_back`, `back_hair`) are upsampled smoothly with ZERO pixel pasting!
+  const FRONT_LOCKABLE = new Set<PortraitLayerId25D>([
     'front_hair',
     'shoulder_accessories',
     'collar_ribbon',
     'outfit_front',
-    'face_base',
     'arm_left',
     'arm_right',
+  ]);
+  const UPSAMPLEABLE = new Set<PortraitLayerId25D>([
+    ...FRONT_LOCKABLE,
+    'face_base',
     'torso',
     'cloak_back',
     'back_hair',
   ]);
 
-  // Front-to-back cumulative occlusion map on a fast 512x512 (or rw x rh) canvas
   const occW = Math.min(768, rw);
   const occH = Math.min(768, rh);
   const aboveAlpha = new Float32Array(occW * occH);
@@ -3059,8 +3301,7 @@ export function applyOpticalAnchorStack25D(
     const bwNorm = Math.max(1e-4, box[2] - box[0]);
     const bhNorm = Math.max(1e-4, box[3] - box[1]);
 
-    if (ANCHORABLE.has(layer.id)) {
-      // Upsample layer toward reference pixel density (capped at 576px max side for compact atlas budget)
+    if (UPSAMPLEABLE.has(layer.id)) {
       const targetW = Math.min(576, Math.max(layer.width, Math.round(bwNorm * rw)));
       const targetH = Math.min(576, Math.max(layer.height, Math.round(bhNorm * rh)));
       let lw = layer.width;
@@ -3073,125 +3314,44 @@ export function applyOpticalAnchorStack25D(
         lRgba = resampleRgbaBilinear25D(layer.rgba, layer.width, layer.height, lw, lh);
       }
 
-      // Compute inward distance to transparent border so silhouette anti-aliased edges never pull backdrop RGB
-      const transMask = new Uint8Array(lw * lh);
-      let hasTrans = false;
-      for (let i = 0; i < lw * lh; i++) {
-        if (lRgba[i * 4 + 3]! < 165) {
-          transMask[i] = 1;
-          hasTrans = true;
-        }
-      }
-      const inwardDistSq = hasTrans ? compute2dEdtSq25D(transMask, lw, lh) : null;
-
-      // Coarse 12x12 color-bias accumulator for smooth Laplace diffusion into occluded regions
-      const BG = 12;
-      const biasR = new Float32Array(BG * BG);
-      const biasG = new Float32Array(BG * BG);
-      const biasB = new Float32Array(BG * BG);
-      const biasW = new Float32Array(BG * BG);
-      const anchoredTag = new Uint8Array(lw * lh);
-
-      for (let y = 0; y < lh; y++) {
-        const vNorm = box[1] + ((y + 0.5) / lh) * bhNorm;
-        if (vNorm < 0 || vNorm >= 1) continue;
-        const oy = Math.min(occH - 1, Math.max(0, Math.floor(vNorm * occH)));
-        const byIdx = Math.min(BG - 1, Math.floor((y / lh) * BG));
-        for (let x = 0; x < lw; x++) {
-          const i = y * lw + x;
-          const i4 = i * 4;
-          const a = lRgba[i4 + 3]!;
-          if (a < 180) continue;
-          if (inwardDistSq && inwardDistSq[i]! < 5.0) continue; // >= 2.24px strictly inside opaque silhouette
-
-          const uNorm = box[0] + ((x + 0.5) / lw) * bwNorm;
-          if (uNorm < 0 || uNorm >= 1) continue;
-          const ox = Math.min(occW - 1, Math.max(0, Math.floor(uNorm * occW)));
-          if (aboveAlpha[oy * occW + ox]! >= 0.06) continue; // occluded by a foreground layer
-
-          if (layer.id === 'face_base') {
-            let inFeature = false;
-            for (const fb of featureBoxes) {
-              if (uNorm >= fb[0] && uNorm <= fb[2] && vNorm >= fb[1] && vNorm <= fb[3]) {
-                inFeature = true;
-                break;
-              }
-            }
-            if (inFeature) continue;
-          }
-
-          const refSample = sampleRefBilinear(uNorm, vNorm);
-          if (refSample[3] < 180) continue;
-          const lr = lRgba[i4]!;
-          const lg = lRgba[i4 + 1]!;
-          const lb = lRgba[i4 + 2]!;
-          const diff = (Math.abs(lr - refSample[0]) + Math.abs(lg - refSample[1]) + Math.abs(lb - refSample[2])) / 3;
-          if (diff > 54) continue; // semantic mismatch guard (e.g. unextracted strand or accessory)
-
-          const dr = refSample[0] - lr;
-          const dg = refSample[1] - lg;
-          const db = refSample[2] - lb;
-          const lockMix = 0.86 * (1 - smoothstep(32, 54, diff));
-          lRgba[i4] = Math.max(0, Math.min(255, Math.round(lr + dr * lockMix)));
-          lRgba[i4 + 1] = Math.max(0, Math.min(255, Math.round(lg + dg * lockMix)));
-          lRgba[i4 + 2] = Math.max(0, Math.min(255, Math.round(lb + db * lockMix)));
-          anchoredTag[i] = 1;
-
-          const bxIdx = Math.min(BG - 1, Math.floor((x / lw) * BG));
-          const bi = byIdx * BG + bxIdx;
-          biasR[bi]! += dr;
-          biasG[bi]! += dg;
-          biasB[bi]! += db;
-          biasW[bi]! += 1;
-        }
-      }
-
-      // Normalize seeded cells and diffuse bias smoothly into occluded cells (`20` Gauss-Seidel Laplace sweeps)
-      const known = new Uint8Array(BG * BG);
-      let seededCount = 0;
-      for (let bi = 0; bi < BG * BG; bi++) {
-        if (biasW[bi]! > 0) {
-          biasR[bi]! /= biasW[bi]!;
-          biasG[bi]! /= biasW[bi]!;
-          biasB[bi]! /= biasW[bi]!;
-          known[bi] = 1;
-          seededCount++;
-        }
-      }
-      if (seededCount >= 2) {
-        for (let iter = 0; iter < 20; iter++) {
-          for (let gy = 0; gy < BG; gy++) {
-            for (let gx = 0; gx < BG; gx++) {
-              const bi = gy * BG + gx;
-              if (known[bi]!) continue;
-              let sr = 0;
-              let sg = 0;
-              let sb = 0;
-              let cnt = 0;
-              if (gx > 0) { sr += biasR[bi - 1]!; sg += biasG[bi - 1]!; sb += biasB[bi - 1]!; cnt++; }
-              if (gx + 1 < BG) { sr += biasR[bi + 1]!; sg += biasG[bi + 1]!; sb += biasB[bi + 1]!; cnt++; }
-              if (gy > 0) { sr += biasR[bi - BG]!; sg += biasG[bi - BG]!; sb += biasB[bi - BG]!; cnt++; }
-              if (gy + 1 < BG) { sr += biasR[bi + BG]!; sg += biasG[bi + BG]!; sb += biasB[bi + BG]!; cnt++; }
-              if (cnt > 0) {
-                biasR[bi] = sr / cnt;
-                biasG[bi] = sg / cnt;
-                biasB[bi] = sb / cnt;
-              }
-            }
+      if (FRONT_LOCKABLE.has(layer.id)) {
+        const transMask = new Uint8Array(lw * lh);
+        let hasTrans = false;
+        for (let i = 0; i < lw * lh; i++) {
+          if (lRgba[i * 4 + 3]! < 175) {
+            transMask[i] = 1;
+            hasTrans = true;
           }
         }
-        // Apply gentle 62% color-temperature harmonization to occluded inpainted pixels
+        const inwardDistSq = hasTrans ? compute2dEdtSq25D(transMask, lw, lh) : null;
+
         for (let y = 0; y < lh; y++) {
-          const byIdx = Math.min(BG - 1, Math.floor((y / lh) * BG));
+          const vNorm = box[1] + ((y + 0.5) / lh) * bhNorm;
+          if (vNorm < 0 || vNorm >= 1) continue;
+          const oy = Math.min(occH - 1, Math.max(0, Math.floor(vNorm * occH)));
           for (let x = 0; x < lw; x++) {
             const i = y * lw + x;
-            if (anchoredTag[i]! || lRgba[i * 4 + 3]! < 32) continue;
-            const bxIdx = Math.min(BG - 1, Math.floor((x / lw) * BG));
-            const bi = byIdx * BG + bxIdx;
             const i4 = i * 4;
-            lRgba[i4] = Math.max(0, Math.min(255, Math.round(lRgba[i4]! + biasR[bi]! * 0.62)));
-            lRgba[i4 + 1] = Math.max(0, Math.min(255, Math.round(lRgba[i4 + 1]! + biasG[bi]! * 0.62)));
-            lRgba[i4 + 2] = Math.max(0, Math.min(255, Math.round(lRgba[i4 + 2]! + biasB[bi]! * 0.62)));
+            if (lRgba[i4 + 3]! < 200) continue;
+            if (inwardDistSq && inwardDistSq[i]! < 9.0) continue; // >= 3px strictly inside opaque silhouette
+
+            const uNorm = box[0] + ((x + 0.5) / lw) * bwNorm;
+            if (uNorm < 0 || uNorm >= 1) continue;
+            const ox = Math.min(occW - 1, Math.max(0, Math.floor(uNorm * occW)));
+            if (aboveAlpha[oy * occW + ox]! >= 0.02) continue;
+
+            const refSample = sampleRefBilinear(uNorm, vNorm);
+            if (refSample[3] < 200) continue;
+            const lr = lRgba[i4]!;
+            const lg = lRgba[i4 + 1]!;
+            const lb = lRgba[i4 + 2]!;
+            const diff = (Math.abs(lr - refSample[0]) + Math.abs(lg - refSample[1]) + Math.abs(lb - refSample[2])) / 3;
+            if (diff > 26) continue;
+
+            const lockMix = 0.65 * (1 - smoothstep(14, 26, diff));
+            lRgba[i4] = Math.max(0, Math.min(255, Math.round(lr + (refSample[0] - lr) * lockMix)));
+            lRgba[i4 + 1] = Math.max(0, Math.min(255, Math.round(lg + (refSample[1] - lg) * lockMix)));
+            lRgba[i4 + 2] = Math.max(0, Math.min(255, Math.round(lb + (refSample[2] - lb) * lockMix)));
           }
         }
       }
@@ -3247,6 +3407,7 @@ export interface PortraitLayoutFile25D {
       {
         readonly file: string;
         readonly placementBoxNorm: readonly [number, number, number, number];
+        readonly inFrameBoxNorm?: readonly [number, number, number, number];
         readonly offset: readonly [number, number];
         readonly scale: readonly [number, number];
         readonly visible: boolean;
@@ -3360,7 +3521,8 @@ export function applyPortraitLayoutTweaks25D(
 
 /**
  * Slices and chroma-keys a `3x3` body sprite sheet and `4x2` head sprite sheet into 17 raw layers,
- * registering them against `normRef` when provided. Used by both live API passes and zero-API `--repack --rekey`.
+ * registering them against `normRef` when provided (or locking to `preserveLayout`'s existing coordinates via exact
+ * cell-crop affine mapping during zero-API `--repack --rekey` so tuning `--despill` / `--alpha-trim` never shifts layers!).
  */
 export function decomposeCompositeSheetsToLayers25D(options: {
   readonly bodySheet: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray };
@@ -3368,6 +3530,7 @@ export function decomposeCompositeSheetsToLayers25D(options: {
   readonly normRef?: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray };
   readonly headCropBoxNorm?: readonly [number, number, number, number];
   readonly chromaOptions?: ChromaKeyOptions25D;
+  readonly preserveLayout?: PortraitLayoutFile25D;
   readonly bodyGrid?: readonly [number, number];
   readonly headGrid?: readonly [number, number];
 }): RawPortraitLayerRgba25D[] {
@@ -3378,6 +3541,7 @@ export function decomposeCompositeSheetsToLayers25D(options: {
 
   const headCrop =
     options.headCropBoxNorm ??
+    options.preserveLayout?.headCropBoxNorm ??
     (options.normRef ? detectHeadCropBoxNorm25D(options.normRef) : ([0.18, 0.04, 0.82, 0.56] as const));
 
   const bodyIds = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass').map((l) => l.id);
@@ -3416,6 +3580,117 @@ export function decomposeCompositeSheetsToLayers25D(options: {
   });
 
   const combined = [...bodyLayers, ...headLayers];
+
+  // If `preserveLayout` is supplied (`--repack --rekey`) and anatomically healthy (face sits above torso!),
+  // map every re-keyed layer's new tight crop (`inFrameBoxNorm`) through the exact 2D affine transform from
+  // `oldInFrameBoxNorm -> oldPlacementBoxNorm` so every pixel keeps its 100.0% identical world coordinate!
+  const prevLayout = options.preserveLayout;
+  if (prevLayout?.layers) {
+    const pFace = prevLayout.layers.face_base?.placementBoxNorm;
+    const pHair = prevLayout.layers.front_hair?.placementBoxNorm;
+    const pTorso = prevLayout.layers.torso?.placementBoxNorm;
+    const layoutHealthy = Boolean(
+      pFace &&
+        pTorso &&
+        pFace[1] < pTorso[1] - 0.08 &&
+        (pFace[1] + pFace[3]) * 0.5 < pTorso[1] + 0.06 &&
+        (!pHair || pFace[1] <= pHair[1] + 0.16),
+    );
+    if (layoutHealthy) {
+      // Always slice with `prevLayout.chromaOptions` and the exact same `headCrop` when `prevLayout.headCropBoxNorm`
+      // was omitted so `oldFrame` and `newFrame` share an identical `passBoxNorm` coordinate frame!
+      const oldInFrameById = new Map<PortraitLayerId25D, readonly [number, number, number, number]>();
+      let needPrevSlice = !prevLayout.headCropBoxNorm;
+      if (!needPrevSlice) {
+        for (const spec of PORTRAIT_LAYERS_25D) {
+          const entry = prevLayout.layers[spec.id];
+          if (entry?.inFrameBoxNorm) {
+            oldInFrameById.set(spec.id, entry.inFrameBoxNorm);
+          } else if (extractedIds.has(spec.id)) {
+            needPrevSlice = true;
+          }
+        }
+      }
+      if (needPrevSlice) {
+        const prevChroma = prevLayout.chromaOptions;
+        bodyIds.forEach((id, idx) => {
+          if (!oldInFrameById.has(id)) {
+            const r = sliceCompositeSheetLayer25D(options.bodySheet, id, idx, bCols, bRows, fallbackById.get(id)!, prevChroma, [0, 0, 1, 1]);
+            if (r.layer.inFrameBoxNorm) oldInFrameById.set(id, r.layer.inFrameBoxNorm);
+          }
+        });
+        headIds.forEach((id, idx) => {
+          if (!oldInFrameById.has(id)) {
+            const r = sliceCompositeSheetLayer25D(options.headSheet, id, idx, hCols, hRows, fallbackById.get(id)!, prevChroma, headCrop);
+            if (r.layer.inFrameBoxNorm) oldInFrameById.set(id, r.layer.inFrameBoxNorm);
+          }
+        });
+      }
+
+      const byId = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
+      for (const l of combined) {
+        const prevEntry = prevLayout.layers[l.id];
+        const oldPlace = prevEntry?.placementBoxNorm;
+        const oldFrame = oldInFrameById.get(l.id);
+        const newFrame = l.inFrameBoxNorm;
+        let mappedBox = oldPlace ?? l.placementBoxNorm;
+        if (oldPlace && oldFrame && newFrame) {
+          const ow = oldFrame[2] - oldFrame[0];
+          const oh = oldFrame[3] - oldFrame[1];
+          const pw = oldPlace[2] - oldPlace[0];
+          const ph = oldPlace[3] - oldPlace[1];
+          if (ow > 1e-3 && oh > 1e-3 && pw > 1e-3 && ph > 1e-3) {
+            const sx = pw / ow;
+            const sy = ph / oh;
+            mappedBox = [
+              oldPlace[0] + (newFrame[0] - oldFrame[0]) * sx,
+              oldPlace[1] + (newFrame[1] - oldFrame[1]) * sy,
+              oldPlace[2] + (newFrame[2] - oldFrame[2]) * sx,
+              oldPlace[3] + (newFrame[3] - oldFrame[3]) * sy,
+            ];
+          }
+        }
+        byId.set(l.id, { ...l, placementBoxNorm: mappedBox });
+      }
+
+      // Re-apply clean sleeve carving, face collar trim, crown clip, back-hair hollow fill & neck chin plug
+      let face = byId.get('face_base');
+      if (face && extractedIds.has('face_base')) {
+        face = trimFaceBaseCollarSpill25D(face).layer;
+        byId.set('face_base', face);
+      }
+      const torso = byId.get('torso');
+      const arms = [byId.get('arm_left'), byId.get('arm_right')].filter((x): x is RawPortraitLayerRgba25D => Boolean(x?.placementBoxNorm));
+      if (torso && extractedIds.has('torso') && arms.length > 0) {
+        byId.set('torso', carveRedundantTorsoSleeves25D(torso, arms));
+      }
+      let backHair = byId.get('back_hair');
+      if (backHair && extractedIds.has('back_hair') && face?.placementBoxNorm) {
+        backHair = fillBackHairInteriorHollow25D(backHair, face.placementBoxNorm);
+        byId.set('back_hair', backHair);
+      }
+      const refGrid = options.normRef ? buildReferenceRegistrationGrid25D(options.normRef, 256) : undefined;
+      if (face && extractedIds.has('face_base')) {
+        face = trimFaceBaseCrownUnderHair25D(
+          face,
+          extractedIds.has('front_hair') ? byId.get('front_hair') : undefined,
+          extractedIds.has('back_hair') ? backHair : undefined,
+          refGrid,
+        );
+        byId.set('face_base', face);
+      }
+      const neck = byId.get('neck');
+      if (neck && face && extractedIds.has('face_base')) {
+        byId.set('neck', ensureNeckChinPlug25D(neck, face));
+      }
+
+      const ordered = PORTRAIT_LAYERS_25D.map((s) => byId.get(s.id)!);
+      return options.normRef && options.normRef.width >= 200 && options.normRef.height >= 200
+        ? applyOpticalAnchorStack25D(ordered, options.normRef, extractedIds)
+        : ordered;
+    }
+  }
+
   return options.normRef
     ? registerExtractedLayersToReference25D(combined, options.normRef, extractedIds)
     : combined;
@@ -5651,15 +5926,85 @@ export function verifyPortraitBundle25D(
       }
       if (refOn || renOn) union++;
     }
-    const hasDistinctBg = refFgTotal > 64 && refFgTotal < evalSize * evalSize * 0.96;
+    // Also check head-region silhouette recall & anatomical face-above-torso / face-under-hair crown bounds
+    // so a dropped face (`face_base` inside scarf) or protruding bald dome ALWAYS fails Gate 13!
+    let refMinX = evalSize;
+    let refMaxX = -1;
+    let refMinY = evalSize;
+    let refMaxY = -1;
+    for (let y = 0; y < evalSize; y++) {
+      for (let x = 0; x < evalSize; x++) {
+        if (refGrid.fg[y * evalSize + x]! !== 0) {
+          if (x < refMinX) refMinX = x;
+          if (x > refMaxX) refMaxX = x;
+          if (y < refMinY) refMinY = y;
+          if (y > refMaxY) refMaxY = y;
+        }
+      }
+    }
+    let headRefCnt = 0;
+    let headHitCnt = 0;
+    let headRgbSum = 0;
+    if (refMaxY > refMinY + 16 && refMaxX > refMinX + 16) {
+      const refW = refMaxX - refMinX + 1;
+      const refH = refMaxY - refMinY + 1;
+      const hx0 = Math.max(0, Math.floor((refMinX + refMaxX) * 0.5 - refW * 0.16));
+      const hx1 = Math.min(evalSize - 1, Math.ceil((refMinX + refMaxX) * 0.5 + refW * 0.16));
+      const hy0 = Math.max(0, Math.floor(refMinY + refH * 0.06));
+      const hy1 = Math.min(evalSize - 1, Math.ceil(refMinY + refH * 0.36));
+      for (let y = hy0; y <= hy1; y++) {
+        for (let x = hx0; x <= hx1; x++) {
+          const i = y * evalSize + x;
+          if (refGrid.fg[i]! !== 0) {
+            headRefCnt++;
+            if (restRender.rgba[i * 4 + 3]! >= 48) {
+              headHitCnt++;
+              const diff =
+                (Math.abs(restRender.rgba[i * 4]! - refGrid.r[i]!) +
+                  Math.abs(restRender.rgba[i * 4 + 1]! - refGrid.g[i]!) +
+                  Math.abs(restRender.rgba[i * 4 + 2]! - refGrid.b[i]!)) /
+                (3 * 255);
+              headRgbSum += 1 - diff;
+            }
+          }
+        }
+      }
+    }
     const iou = union > 0 ? inter / union : 0;
     const rgbSim = rgbCount > 0 ? rgbMatchSum / rgbCount : 0;
+    const headRecall = headRefCnt > 16 ? headHitCnt / headRefCnt : 1.0;
+    const headRgbSim = headHitCnt > 16 ? headRgbSum / headHitCnt : rgbSim;
+
+    // Anatomical world-Y (`[-1..+1]`, `+Y` up) sanity check between `face_base`, `front_hair`, and `torso`
+    const layerBoundsY = (id: PortraitLayerId25D): [number, number] | null => {
+      const l = bundle.layers.find((x) => x.id === id);
+      if (!l || l.vertexCount < 3) return null;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (let v = 0; v < l.vertexCount; v++) {
+        const y = l.restPositions[v * 2 + 1]!;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      return Number.isFinite(minY) ? [minY, maxY] : null;
+    };
+    const faceY = layerBoundsY('face_base');
+    const hairFY = layerBoundsY('front_hair');
+    const hairBY = layerBoundsY('back_hair');
+    const torsoY = layerBoundsY('torso');
+    const hairCrownMaxY = Math.max(hairFY?.[1] ?? -2, hairBY?.[1] ?? -2);
+    const faceAboveTorsoOk =
+      !faceY || !torsoY || (faceY[0] + faceY[1]) * 0.5 > (torsoY[0] + torsoY[1]) * 0.5 + 0.22;
+    const faceUnderHairOk = !faceY || hairCrownMaxY < -1 || faceY[1] <= hairCrownMaxY + 0.11;
+
+    const hasDistinctBg = refFgTotal > 64 && refFgTotal < evalSize * evalSize * 0.96;
     const minIou = options.minReferenceIoU ?? 0.72;
-    const alignOk = hasDistinctBg ? iou >= minIou && rgbSim >= 0.75 : rgbSim >= 0.75;
+    const baseAlignOk = hasDistinctBg ? iou >= minIou && rgbSim >= 0.75 : rgbSim >= 0.75;
+    const alignOk = baseAlignOk && headRecall >= 0.86 && headRgbSim >= 0.75 && faceAboveTorsoOk && faceUnderHairOk;
     gates.push({
       id: '13-reference-rest-pose-alignment',
       passed: alignOk,
-      detail: `silhouetteIoU=${(iou * 100).toFixed(1)}% (min ${(minIou * 100).toFixed(0)}%), rgbSimilarity=${(rgbSim * 100).toFixed(1)}%`,
+      detail: `silhouetteIoU=${(iou * 100).toFixed(1)}% (min ${(minIou * 100).toFixed(0)}%), rgbSimilarity=${(rgbSim * 100).toFixed(1)}%, headRecall=${(headRecall * 100).toFixed(1)}%, crownOk=${faceUnderHairOk && faceAboveTorsoOk}`,
     });
   }
 
@@ -6281,7 +6626,12 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
         let alpha = sideFade * topFade;
         if (alpha <= 0.005) continue;
 
-        let rgb = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+        const rawSkin = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+        let rgb: Rgb = [
+          Math.max(skinBase[0] - 18, Math.min(skinBase[0] + 14, Math.round(rawSkin[0] * 0.72 + skinBase[0] * 0.28))),
+          Math.max(skinBase[1] - 18, Math.min(skinBase[1] + 14, Math.round(rawSkin[1] * 0.72 + skinBase[1] * 0.28))),
+          Math.max(skinBase[2] - 18, Math.min(skinBase[2] + 14, Math.round(rawSkin[2] * 0.72 + skinBase[2] * 0.28))),
+        ];
         // Soft warm eyelid fold shading right above the lash line
         rgb = mixRgb(rgb, lidShadowRgb, smoothstep(0.50, 0.92, tV) * openBow * 0.55);
 
@@ -6321,21 +6671,22 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
       const openBow = Math.pow(inAp, 0.78) * softArch;
       const yTopW = e.cy - apRy * (0.04 + 0.94 * openBow);
       const yBotW = e.cy - curtainRy;
-      const sideFade = smoothstep(0.0, 0.22, Math.min(tx, 1 - tx));
+      const sideFade = smoothstep(0.0, 0.28, Math.min(tx, 1 - tx));
 
       for (let y = lowY0; y <= lowY1; y++) {
         const tV = (y - lowY0) / (lowY1 - lowY0); // 0 = lower lid rim, 1 = cheek base
         const wy = yTopW - tV * (yTopW - yBotW);
-        const botFade = 1 - smoothstep(0.64, 1.0, tV);
-        const alpha = sideFade * botFade;
+        const botFade = 1 - smoothstep(0.26, 0.95, tV);
+        const topRimFade = smoothstep(0.0, 0.06, tV);
+        const alpha = sideFade * botFade * topRimFade;
         if (alpha <= 0.005) continue;
 
-        let rgb = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
-        // Subtle lower-eyelid rim line (`tV < 0.10`)
-        if (tV < 0.10 && inAp > 0.25) {
-          const rimMix = (1 - tV / 0.10) * smoothstep(0.25, 0.50, inAp) * 0.34;
-          rgb = mixRgb(rgb, creaseRgb, rimMix);
-        }
+        const rawCheek = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+        const rgb: Rgb = [
+          Math.max(skinBase[0] - 16, Math.min(skinBase[0] + 12, Math.round(rawCheek[0] * 0.76 + skinBase[0] * 0.24))),
+          Math.max(skinBase[1] - 16, Math.min(skinBase[1] + 12, Math.round(rawCheek[1] * 0.76 + skinBase[1] * 0.24))),
+          Math.max(skinBase[2] - 16, Math.min(skinBase[2] + 12, Math.round(rawCheek[2] * 0.76 + skinBase[2] * 0.24))),
+        ];
 
         const i4 = (y * W + x) * 4;
         rgba[i4] = rgb[0];

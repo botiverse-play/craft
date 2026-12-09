@@ -20,7 +20,7 @@ import {
 import { encodePngRgba } from '../src/pixel.ts';
 
 test('v0.11.0 chroma-key & despill: avoids magenta backdrop and preserves warm skin/lip hue at --despill 1.55 on legacy #FF00FF sheets', async () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.11.0');
+  assert.equal(CRAFT_CLI_VERSION, '0.11.1');
 
   // Warm peach-skin & brown-hair portrait -> optimal backdrop selects pure green (#00FF00) or royal blue (#0048FF), never #FF00FF
   const W = 128;
