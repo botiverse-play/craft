@@ -52,7 +52,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.11.0';
+export const CRAFT_CLI_VERSION = '0.11.1';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -183,7 +183,7 @@ Options:
   --despill <0..2>            2D-EDT 5px boundary chroma-spill suppression strength (default: 1.15)
   --chroma-tolerance <0.4..2> Background chroma-key distance tolerance multiplier (default: 1.0)
   --alpha-trim <0..3>         Outer chroma-contaminated fringe trim in pixels (default: 0.85)
-  --chroma-key <#HEX>         Explicit chroma backdrop hex override (#00FF00 | #FF00FF | #00FFFF; auto-selected by default)
+  --chroma-key <#HEX>         Explicit chroma backdrop hex override (#00FF00 | #0048FF | #00FFFF | #FF00FF; auto-selected by default)
   --only-pass <body|head>     Re-run only 1 API pass (body OR head) and reuse the cached raw sheet for the other pass
   --head-crop <x0,y0,x1,y1>   Normalized [0..1] crop box for Step 2 zoomed head pass (auto-detected from portrait silhouette by default)
   --cell-size <px>            Per-pose cell resolution in contact-sheet.png (default: 384, 2x supersampled)
@@ -935,6 +935,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
             normRef,
             headCropBoxNorm,
             chromaOptions,
+            preserveLayout: existingLayout,
           });
           repackSource = 'local-rekey';
         } else {
@@ -1022,6 +1023,13 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
                 {
                   file: `layers/${baseLayer.id}.png`,
                   placementBoxNorm: baseBox.map(round4) as unknown as readonly [number, number, number, number],
+                  ...(baseLayer.inFrameBoxNorm
+                    ? {
+                        inFrameBoxNorm: baseLayer.inFrameBoxNorm.map(round4) as unknown as readonly [number, number, number, number],
+                      }
+                    : existingLayout?.layers[baseLayer.id]?.inFrameBoxNorm
+                      ? { inFrameBoxNorm: existingLayout.layers[baseLayer.id].inFrameBoxNorm }
+                      : {}),
                   offset: [round4(tw?.offset?.[0] ?? 0), round4(tw?.offset?.[1] ?? 0)] as const,
                   scale: [round4(tw?.scale?.[0] ?? 1), round4(tw?.scale?.[1] ?? 1)] as const,
                   visible: tw?.visible !== undefined ? Boolean(tw.visible && hasOpaque) : hasOpaque,
@@ -1157,6 +1165,11 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
             {
               file: `layers/${l.id}.png`,
               placementBoxNorm: (l.placementBoxNorm ?? [0, 0, 1, 1]).map((v) => Math.round(v * 10000) / 10000) as unknown as readonly [number, number, number, number],
+              ...(l.inFrameBoxNorm
+                ? {
+                    inFrameBoxNorm: l.inFrameBoxNorm.map((v) => Math.round(v * 10000) / 10000) as unknown as readonly [number, number, number, number],
+                  }
+                : {}),
               offset: [0, 0] as const,
               scale: [1, 1] as const,
               visible: l.rgba.some((v, idx) => idx % 4 === 3 && v > 10),

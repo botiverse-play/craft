@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.11.1] - 2026-12-09
+
+### Fixed
+- **Zero-Mosaic Inpainted Base Layers & Feathered Eyelid Cheek Guards (`applyOpticalAnchorStack25D`)**: Removed the `12×12` spatial block bias diffusion grid and disabled reference pixel-stamping onto occluded/inpainted base layers (`face_base`, `torso`, `cloak_back`, `back_hair`), keeping smooth model-inpainted skin & clothing completely free of coarse block patches and eliminating pale rectangular stickers on lower-eyelid cheek guards (`buildAnatomicalEyeApertureCleanedLayer25D`).
+- **Protruding Cranium Crown Clip & Hollow `back_hair` Face-Cutout Inpainting (`trimFaceBaseCrownUnderHair25D`, `fillBackHairInteriorHollow25D`)**: Smoothly feathers away excess bald skull pixels on `face_base` above the `(front_hair ∪ back_hair)` crown contour (while locking `maxBottomY` above the collar/scarf), and automatically bridges & vertically smooths hollow face-cutout holes inside `back_hair` so `±28°` head turns always reveal continuous rear hair behind the cheeks.
+- **Exact Cell-to-World Affine Layout Lock on `--repack --rekey` & Hardened Gate 13 Head Recall (`decomposeCompositeSheetsToLayers25D`, `verifyPortraitBundle25D`)**: `--repack --rekey` now maps re-trimmed cell crops (`inFrameBoxNorm`) through the existing `rig-layout.json` cell-to-world affine transform (`preserveLayout`, `0.0px` layer shift when tuning `--despill` or `--alpha-trim`), while Gate 13 (`13-reference-rest-pose-alignment`) now also enforces head-zone foreground recall (`>= 86%`) and anatomical `face_base`-under-hair / `face_base`-above-torso ordering.
+
 ## [0.11.0] - 2026-12-09
 
 ### Added & Fixed
