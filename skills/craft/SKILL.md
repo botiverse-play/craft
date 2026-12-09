@@ -34,7 +34,7 @@ npx @holtjs/craft inspect-glb ./assets/clover.glb --json
 |---|---|---|
 | `@holtjs/craft` | Full barrel (`Craft` namespace + all subpaths) | Yes |
 | `@holtjs/craft/cli` | `craft` CLI engine (`runCraftCli`, `parseCraftCliArgs`, `createInMemoryCraftCliIo`) powering `npx @holtjs/craft` (`presets`, `bake-hd`, `bake-pixel`, `ai3d`, `rig-25d`, `inspect-glb`) | Yes |
-| `@holtjs/craft/portrait25d` | Single-image 17-layer (`9` body + `8` 2× head) 2.5D deformable portrait auto-rig pipeline, Delaunay meshing, 21-vertex `A/I/U/E/O` mouth morphs, 3D skull/jaw projection, hair inertia & 12-gate extreme-pose QA verifier (`runPortraitAutoRigPipeline25D`, `verifyPortraitBundle25D`, `renderPortraitQaSheet25D`) | Yes |
+| `@holtjs/craft/portrait25d` | Single-image 17-layer (`9` body + `8` 2× head) 2.5D Live2D auto-rig pipeline, optical-anchor pixel lock, 49-vertex 2-submesh `A/I/U/E/O` + `smile` mouth rig, 80-vertex Painter's-Aperture wink/blink (`blinkLeft`, `blinkRight`, `smile`) eye rig, crown-locked 3D skull/jaw projection, hair inertia & 13-gate extreme-pose + reference-IoU QA verifier (`runPortraitAutoRigPipeline25D`, `verifyPortraitBundle25D`, `renderPortraitQaSheet25D`) | Yes |
 | `@holtjs/craft/ai3d` | Reference photo / prompt -> `'cozy-island-chibi'` & quadruped auto-rigged `.glb` (`prepareReferenceImageFor3D`, `createTripo3DClient`, `runStylizedCharacterPipeline3D`, `normalizeGlbBytes3D`, `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`, `parseChibiCharacterDesignSpec3D`) | Yes |
 | `@holtjs/craft/three` | Three.js `45°/30°` 2:1 isometric mesh/rig/GLB baker, `createThreeKit`, `createThreeCharKit`, tight alpha trim, GPU normal & emissive atlases (`three` optional peer) | Yes |
 | `@holtjs/craft/hd3d` | Pure-CPU `45°/30°` 2:1 isometric 3×3 SSAA HD 3D characters, props, painted Dual-Grid terrain, true 3D normal maps & `HD_ISO_PRESETS` | Yes |
@@ -98,7 +98,7 @@ npx @holtjs/craft rig-25d \
   --out-dir ./assets/hero25d \
   --json
 
-# 2. Zero-API instant local fine-tuning (< 0.5s, 0 network calls):
+# 2. Zero-API instant local fine-tuning (< 0.5s, 0 network calls; idempotent: dx > 0 = right, dy > 0 = up, preserves auto-aligned placementBoxNorm):
 #    Edit ./assets/hero25d/rig-layout.json or ./assets/hero25d/layers/<layer>.png, or pass --tweak directly:
 npx @holtjs/craft rig-25d \
   --out-dir ./assets/hero25d \
@@ -128,4 +128,4 @@ npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./assets/l
 
 ## 5. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)
 
-**Golden Rule for AI Agents**: Always render a `renderContactSheet()` or `renderPortraitQaSheet25D()` PNG (`scale: 1` for `/three`, `/hd3d` & `/portrait25d`, `scale: 3` or `4` for `/rig3d` pixel art) and inspect `ax/ay`, `anchors.hand`, normals, emissive masks, and 12/12 2.5D QA gates before shipping!
+**Golden Rule for AI Agents**: Always render a `renderContactSheet()` or `renderPortraitQaSheet25D()` PNG (`scale: 1` for `/three`, `/hd3d` & `/portrait25d`, `scale: 3` or `4` for `/rig3d` pixel art) and inspect `ax/ay`, `anchors.hand`, normals, emissive masks, and 13/13 2.5D QA gates before shipping!

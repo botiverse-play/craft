@@ -2,6 +2,17 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.11.0] - 2026-12-09
+
+### Added & Fixed
+- **Studio-Fidelity 2.5D Live2D Auto-Rig: Optical-Anchor Pixel Lock, Dual-Zone Anatomical Mouth, Painter's-Aperture Wink/Smile Eye Rig & Crown-Locked 3D Hair Parallax (`@holtjs/craft/portrait25d` & `@holtjs/craft/cli`)**:
+  - **Optimal Non-Magenta Chroma Backdrop & Luminance-Preserving Warm-Skin-Safe Despill (`selectOptimalChromaKey25D`, `extractChromaKeyAlpha25D`)**: Replaced `#FF00FF` magenta backdrop selection with pure chroma green (`#00FF00`), royal blue (`#0048FF`), and pure cyan (`#00FFFF`), eliminating chromatic overlap with warm anime skin, blush, and coral lips; upgraded `extractChromaKeyAlpha25D` with luminance-preserving uniform-hue scaling and warm-skin/coral-lip protection so even legacy `#FF00FF` 4:2:0 JPEG sheets at `--despill 1.55` never shift warm facial skin or lips toward yellow-green.
+  - **1:1 In-Frame Coordinate Lock & Isotropic `[0.96, 1.04]` Aspect Lock (`inFrameBoxNorm`, `sliceCompositeSheetLayer25D`, `matchLayerBoxToReferenceGrid25D`)**: Extracts direct in-cell `[0..1]` pixel bounding boxes mapped through `passBoxNorm` as a coordinate prior alongside `1024×1024` reference upload (`2K` output request with automatic HTTP 400 fallback) and locks aspect ratios to `[0.96, 1.04]`, preventing `--rekey --alpha-trim` adjustments from stretching facial proportions.
+  - **`1024×1024` Optical-Anchor Reference Pixel Lock & Neck-Chin Line Eraser (`applyOpticalAnchorStack25D`, `ensureNeckChinPlug25D`)**: Upsamples extracted layers up to `576px` max side, locks visible unoccluded rest pixels (`86%` blend, excluding animated eye/brow/mouth sockets on `face_base`) to crisp `1024×1024` reference art while diffusing a `12×12` Laplace color-bias field into occluded inpainted regions, and replaces spurious horizontal chin-shadow lines on `neck` with a `face_base`-matched cel-shaded neck cylinder.
+  - **Dual-Zone 49-Vertex 2-Submesh Anatomical Mouth Rig (`synthesizeMouthVowelMorphs25D`, `smileMorph`)**: Separates a tucked `3×7` watercolor oral cavity (tapered upper teeth dome, dark oral roof shadow, coral tongue, and inner anime lip contour) behind parting `2×7` upper and `2×7` lower cheek-matched lip skin flaps with a gentle closed anime smile curve (`A, I, U, E, O` + `smileMorph`).
+  - **80-Vertex Painter's-Aperture Wink, Blink & Gaze-Clipping Eye Rig + Crown-Locked 3D Hair Depth (`eyeMorphs: { blinkLeft, blinkRight, smile }`, `evaluatePortraitPoseDeform25D`)**: Synthesizes dual specular catchlights, cheek-matched lower-eyelid gaze-clipping guards (`0` iris overflow at extreme gaze), and closing upper-eyelid skin curtains with double-eyelid creases and curved dark upper eyelashes supporting independent left/right eye winks (`blinkLeft`, `blinkRight`) and `smile` cheek squint, plus crown-locked 3D hair parallax (`strandT = 0` shared skull crown) eliminating hairline splits across `±20°..±35°` yaw.
+  - **Idempotent `--tweak` (`dx > 0 = right, dy > 0 = up`)**: `craft rig-25d --repack --tweak` now keeps `placementBoxNorm` in `rig-layout.json` immutable as the auto-aligned base box and stores user tweaks in `offset` / `scale` / `visible` idempotently across repeated runs.
+
 ## [0.10.2] - 2026-12-09
 
 ### Added & Fixed

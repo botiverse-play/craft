@@ -158,9 +158,10 @@ export interface BuildDualScalePromptsOptions25D {
 export function selectOptimalChromaKey25D(
   referenceImage?: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray },
 ): { readonly hex: string; readonly label: string; readonly rgb: readonly [number, number, number] } {
+  // Never select #FF00FF magenta automatically: warm anime skin, blush, and lips naturally carry high R & low G!
   const candidates = [
     { hex: '#00FF00', label: 'pure solid chroma green (#00FF00)', rgb: [0, 255, 0] as const },
-    { hex: '#FF00FF', label: 'pure solid chroma magenta (#FF00FF)', rgb: [255, 0, 255] as const },
+    { hex: '#0048FF', label: 'pure solid chroma royal blue (#0048FF)', rgb: [0, 72, 255] as const },
     { hex: '#00FFFF', label: 'pure solid chroma cyan (#00FFFF)', rgb: [0, 255, 255] as const },
   ];
   if (!referenceImage || referenceImage.width <= 0 || referenceImage.height <= 0) {
@@ -206,7 +207,8 @@ export function buildDualScaleDecompositionPrompts25D(
 
   const bodyPassPrompt = [
     `STEP 1 (BODY PASS · ${bodyRes}x${bodyRes} 3x3 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background): Decompose ONLY the character's body and rear hair from the reference portrait into a single uniform borderless 3-column by 3-row (3x3) sprite sheet containing ${bodySpecs.length} isolated parts in exact reading order (left-to-right, top-to-bottom), omitting the head/face for Step 2.${hint}`,
-    'CRITICAL PART SEPARATION RULES: (1) `torso` MUST BE COMPLETELY SLEEVELESS / ARMLESS — remove both left and right arms/sleeves at the shoulder seams (put sleeves ONLY in `arm_left` and `arm_right`, NEVER duplicate sleeves onto `torso`), and inpaint `torso` cleanly behind any scarf or bag strap; (2) keep `back_hair` at its EXACT original hair length (do NOT stretch a short bob into long hair); (3) keep `collar_ribbon` (scarf/tie/ribbon) at its full natural shoulder/neck shape.',
+    'IN-PLACE 1:1 COORDINATE LOCK: Treat every cell in the 3x3 grid as an exact 1:1 miniature copy of the full square reference canvas — draw each isolated part at its EXACT original relative scale and in-frame (x, y) position within its cell (do NOT recenter, zoom, enlarge, or rotate isolated parts inside their cells).',
+    'CRITICAL PART SEPARATION RULES: (1) `torso` MUST BE COMPLETELY SLEEVELESS / ARMLESS — remove both left and right arms/sleeves at the shoulder seams (put sleeves ONLY in `arm_left` and `arm_right`, NEVER duplicate sleeves onto `torso`), and inpaint `torso` cleanly behind any scarf or bag strap; (2) keep `back_hair` at its EXACT original hair length (do NOT stretch a short bob into long hair); (3) `neck` must be a smooth bare vertical skin column extended upward behind the jaw with ZERO drawn horizontal chin line; (4) keep `collar_ribbon` (scarf/tie/ribbon) at its full natural shoulder/neck shape.',
     `Fill the entire background of all 9 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns. If an optional accessory (such as cloak_back, collar_ribbon, or shoulder_accessories) does not exist on this character, leave that cell completely solid ${chromaKeyHex}.`,
     'Exact 3x3 cell assignment (Row 1 Col 1 -> Row 3 Col 3):',
     ...bodySpecs.map(
@@ -218,7 +220,8 @@ export function buildDualScaleDecompositionPrompts25D(
 
   const headPassPrompt = [
     `STEP 2 (2x HEAD CLOSE-UP PASS · ${headRes}x${headRes} 4x2 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background, crop=[${crop.map((v) => v.toFixed(2)).join(', ')}]): Decompose the zoomed head portrait into a single uniform borderless 4-column by 2-row (4x2) sprite sheet containing ${headSpecs.length} isolated facial & front-hair parts in exact reading order (left-to-right, top-to-bottom).${hint}`,
-    'CRITICAL PART SEPARATION RULES: (1) `face_base` MUST BE BARE FACIAL SKIN + EARS ONLY — completely erase ALL hair (zero bangs, zero side-hair, zero rear hair) and erase ALL neck/scarf/collar clothing from `face_base`, leaving ONLY the smooth skin-inpainted face oval and left/right ears; (2) `eye_sclera` must contain left and right eye whites + eyelash frames; (3) `iris_left` and `iris_right` must be clean isolated viewer-left and viewer-right iris+pupil discs without white catchlights; (4) `front_hair` must contain ONLY bangs and cheek-framing side locks.',
+    'IN-PLACE 1:1 COORDINATE LOCK: Treat every cell in the 4x2 grid as an exact 1:1 miniature copy of the input head-crop frame — draw each isolated facial/hair part at its EXACT original relative scale and (x, y) position within its cell (do NOT recenter or enlarge eyes, brows, or mouth to fill the cell).',
+    'CRITICAL PART SEPARATION RULES: (1) `face_base` MUST BE BARE FACIAL SKIN + EARS ONLY — completely erase ALL hair (zero bangs, zero side-hair, zero rear hair), erase ALL neck/scarf/collar clothing, and erase eyes/brows/mouth from `face_base`, leaving ONLY the smooth skin-inpainted face oval and left/right ears; (2) `eye_sclera` must contain clean bright left and right eye whites + eyelash frames; (3) `iris_left` and `iris_right` must be clean isolated viewer-left and viewer-right round iris+pupil discs without white catchlights; (4) `front_hair` must contain ONLY bangs and cheek-framing side locks.',
     `Fill the entire background of all 8 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns.`,
     'Exact 4x2 cell assignment (Row 1 Col 1..4, Row 2 Col 1..4):',
     ...headSpecs.map(
@@ -249,6 +252,8 @@ export interface RawPortraitLayerRgba25D {
   readonly rgba: Uint8ClampedArray;
   /** Mapping of this layer canvas into full portrait `[0..1]` UV space (`[x0, y0, x1, y1]`). Default `[0, 0, 1, 1]`. */
   readonly placementBoxNorm?: readonly [number, number, number, number];
+  /** Direct in-cell `[0..1]` coordinate prior mapped from the sprite sheet cell before registration refinement. */
+  readonly inFrameBoxNorm?: readonly [number, number, number, number];
 }
 
 export interface PortraitDecomposerInput25D {
@@ -1400,14 +1405,23 @@ export function extractChromaKeyAlpha25D(
   const isGreenKey = bgG - Math.max(bgR, bgB) > 55;
   const isMagentaKey = Math.min(bgR, bgB) - bgG > 55;
   const isCyanKey = Math.min(bgG, bgB) - bgR > 55;
-  const isHighChroma = isGreenKey || isMagentaKey || isCyanKey;
+  const isBlueKey = !isCyanKey && !isMagentaKey && bgB - Math.max(bgR, bgG) > 55;
+  const isHighChroma = isGreenKey || isMagentaKey || isCyanKey || isBlueKey;
   const innerTol = (isHighChroma ? 46 : 20) * tolScale;
   const outerTol = (isHighChroma ? 96 : 46) * tolScale;
 
+  // Warm-skin & coral-lip guard for legacy #FF00FF magenta sheets:
+  // True #FF00FF spill carries high Blue alongside Red (`b >= r * 0.74` or `r - b <= 34`), whereas warm anime skin,
+  // blush, and coral/red lips have `r >> b` and `b <= g + 3` (or `r - b > 34 && b < r * 0.74`), preventing false green despill!
   const chromaExcessOf = (r: number, g: number, b: number): number => {
-    if (isMagentaKey) return Math.min(r, b) - g;
+    if (isMagentaKey) {
+      if (b <= g + 3) return 0;
+      if (r - b > 34 && b < r * 0.74) return 0;
+      return Math.min(r, b) - g;
+    }
     if (isGreenKey) return g - Math.max(r, b);
     if (isCyanKey) return Math.min(g, b) - r;
+    if (isBlueKey) return b - Math.max(r, g);
     return 0;
   };
 
@@ -1441,15 +1455,49 @@ export function extractChromaKeyAlpha25D(
     out[i4 + 3] = Math.round(finalA * 255);
   }
 
-  // Stage 2: Exact 2D-EDT 5.0px Boundary Band Despill & Fringe Trim (eliminates JPEG 4:2:0 purple/green outline bleed!)
+  // Stage 2: Exterior-Flood-Filled 2D-EDT 5.0px Boundary Band Despill & Luminance-Preserving Hue Restoration!
   if (isHighChroma && (despillStrength > 0 || alphaTrimPx > 0)) {
     const n = width * height;
     const bgMask = new Uint8Array(n);
-    let hasBg = false;
+    const bfsQueue = new Int32Array(n);
+    let qHead = 0;
+    let qTail = 0;
+    const trySeedBg = (idx: number) => {
+      if (bgMask[idx]! !== 0) return;
+      if (out[idx * 4 + 3]! < 52) {
+        bgMask[idx] = 1;
+        bfsQueue[qTail++] = idx;
+      }
+    };
     for (let i = 0; i < n; i++) {
-      if (out[i * 4 + 3]! < 36) {
-        bgMask[i] = 1;
-        hasBg = true;
+      if (out[i * 4 + 3]! < 16) {
+        trySeedBg(i);
+      }
+    }
+    for (let x = 0; x < width; x++) {
+      trySeedBg(x);
+      trySeedBg((height - 1) * width + x);
+    }
+    for (let y = 1; y < height - 1; y++) {
+      trySeedBg(y * width);
+      trySeedBg(y * width + (width - 1));
+    }
+    while (qHead < qTail) {
+      const cur = bfsQueue[qHead++]!;
+      const cx = cur % width;
+      const cy = (cur / width) | 0;
+      if (cx > 0) trySeedBg(cur - 1);
+      if (cx + 1 < width) trySeedBg(cur + 1);
+      if (cy > 0) trySeedBg(cur - width);
+      if (cy + 1 < height) trySeedBg(cur + width);
+    }
+    let hasBg = qTail > 0;
+    if (!hasBg) {
+      for (let i = 0; i < n; i++) {
+        if (out[i * 4 + 3]! < 20) {
+          bgMask[i] = 1;
+          hasBg = true;
+        }
       }
     }
     if (hasBg) {
@@ -1485,7 +1533,7 @@ export function extractChromaKeyAlpha25D(
             }
           }
 
-          // 2b. Replace JPEG 4:2:0 spilled chroma across the entire 5px border band using interior clean color + unspilled luminance
+          // 2b. Luminance-preserving, uniform-hue chroma despill (never turns warm skin, blush, lips, or sclera yellow-green!)
           if (despillStrength > 0 && excess > 3) {
             let bestDistSq = 999;
             let cleanR = -1;
@@ -1521,36 +1569,66 @@ export function extractChromaKeyAlpha25D(
             let tg = g;
             let tb = b;
             if (isMagentaKey) {
-              // Unspilled channel for #FF00FF is Green (`g`)
+              // Estimate unspilled target luminance (discounting pure #FF00FF magenta energy `0.413 * spill`)
+              const spillAmt = Math.max(0, excess - 2);
+              const targetLum = Math.max(4, 0.299 * r + 0.587 * g + 0.114 * b - 0.32 * spillAmt);
               if (cleanG >= 0) {
-                const lumScale = Math.max(0.28, Math.min(1.18, (g + 6) / Math.max(12, cleanG + 6)));
-                tr = Math.min(r, Math.round(cleanR * lumScale));
-                tg = g;
-                tb = Math.min(b, g + 3, Math.round(cleanB * lumScale));
+                const cleanLum = Math.max(10, 0.299 * cleanR + 0.587 * cleanG + 0.114 * cleanB);
+                // Uniformly scale all 3 channels of the clean interior pixel so warm skin hue is 100% preserved!
+                const uniformScale = Math.max(0.28, Math.min(1.42, targetLum / cleanLum));
+                tr = Math.min(255, Math.round(cleanR * uniformScale));
+                tg = Math.min(255, Math.round(cleanG * uniformScale));
+                tb = Math.min(255, Math.round(cleanB * uniformScale));
+                if (Math.min(tr, tb) - tg > 4) {
+                  tb = Math.min(tb, tg + 4);
+                }
               } else {
-                tr = Math.min(r, Math.round(g * 1.15 + 6));
-                tg = g;
-                tb = Math.min(b, g + 3);
+                // Thin isolated stroke (e.g. lip line): subtract equal (R, B) magenta vector & restore neutral luminance equally
+                const r0 = r - spillAmt;
+                const b0 = b - spillAmt;
+                const lift = Math.round(0.32 * spillAmt);
+                tr = Math.max(0, Math.min(255, r0 + lift));
+                tg = Math.max(0, Math.min(255, Math.min(Math.max(tr, g + 8), g + lift)));
+                tb = Math.max(0, Math.min(255, Math.min(tg + 4, b0 + lift)));
               }
             } else if (isGreenKey) {
-              const anchor = Math.max(r, b);
+              const spillAmt = Math.max(0, excess - 2);
+              const targetLum = Math.max(4, 0.299 * r + 0.587 * g + 0.114 * b - 0.45 * spillAmt);
               if (cleanG >= 0) {
-                const cleanAnchor = Math.max(12, Math.max(cleanR, cleanB));
-                const lumScale = Math.max(0.28, Math.min(1.18, (anchor + 6) / (cleanAnchor + 6)));
-                tr = r;
-                tg = Math.min(g, Math.round(cleanG * lumScale));
-                tb = b;
+                const cleanLum = Math.max(10, 0.299 * cleanR + 0.587 * cleanG + 0.114 * cleanB);
+                const uniformScale = Math.max(0.28, Math.min(1.42, targetLum / cleanLum));
+                tr = Math.min(255, Math.round(cleanR * uniformScale));
+                tg = Math.min(g, Math.round(cleanG * uniformScale));
+                tb = Math.min(255, Math.round(cleanB * uniformScale));
               } else {
+                const anchor = Math.max(r, b);
                 tg = Math.min(g, anchor + 4);
               }
             } else if (isCyanKey) {
-              if (cleanR >= 0) {
-                const lumScale = Math.max(0.28, Math.min(1.18, (r + 6) / Math.max(12, cleanR + 6)));
-                tg = Math.min(g, Math.round(cleanG * lumScale));
-                tb = Math.min(b, Math.round(cleanB * lumScale));
+              const spillAmt = Math.max(0, excess - 2);
+              const targetLum = Math.max(4, 0.299 * r + 0.587 * g + 0.114 * b - 0.48 * spillAmt);
+              if (cleanG >= 0) {
+                const cleanLum = Math.max(10, 0.299 * cleanR + 0.587 * cleanG + 0.114 * cleanB);
+                const uniformScale = Math.max(0.28, Math.min(1.42, targetLum / cleanLum));
+                tr = Math.min(255, Math.round(cleanR * uniformScale));
+                tg = Math.min(g, Math.round(cleanG * uniformScale));
+                tb = Math.min(b, Math.round(cleanB * uniformScale));
               } else {
                 tg = Math.min(g, r + 6);
                 tb = Math.min(b, r + 6);
+              }
+            } else if (isBlueKey) {
+              const anchor = Math.max(r, g);
+              if (cleanG >= 0) {
+                const cleanLum = Math.max(10, 0.299 * cleanR + 0.587 * cleanG + 0.114 * cleanB);
+                const spillAmt = Math.max(0, excess - 2);
+                const targetLum = Math.max(4, 0.299 * r + 0.587 * g + 0.114 * b - 0.10 * spillAmt);
+                const uniformScale = Math.max(0.28, Math.min(1.42, targetLum / cleanLum));
+                tr = Math.min(255, Math.round(cleanR * uniformScale));
+                tg = Math.min(255, Math.round(cleanG * uniformScale));
+                tb = Math.min(b, Math.round(cleanB * uniformScale));
+              } else {
+                tb = Math.min(b, anchor + 5);
               }
             }
             r = Math.max(0, Math.min(255, Math.round(r * (1 - bandWeight) + tr * bandWeight)));
@@ -1684,6 +1762,7 @@ function sliceCompositeSheetLayer25D(
   gridRows: number,
   fallbackLayer: RawPortraitLayerRgba25D,
   chromaOptions?: ChromaKeyOptions25D,
+  passBoxNorm: readonly [number, number, number, number] = [0, 0, 1, 1],
 ): { readonly layer: RawPortraitLayerRgba25D; readonly extracted: boolean } {
   const col = cellIndex % gridCols;
   const row = Math.floor(cellIndex / gridCols);
@@ -1770,6 +1849,22 @@ function sliceCompositeSheetLayer25D(
     }
   }
 
+  // Compute direct in-cell [0..1] coordinate box (`inFrameBoxNorm`) from the 1:1 cell frame (including 3px pad)
+  const spanX = 1 - 2 * trimX;
+  const spanY = 1 - 2 * trimY;
+  const cu0 = trimX + ((minX - pad) / Math.max(1, rawCell.width)) * spanX;
+  const cv0 = trimY + ((minY - pad) / Math.max(1, rawCell.height)) * spanY;
+  const cu1 = trimX + ((maxX + 1 + pad) / Math.max(1, rawCell.width)) * spanX;
+  const cv1 = trimY + ((maxY + 1 + pad) / Math.max(1, rawCell.height)) * spanY;
+  const pw = passBoxNorm[2] - passBoxNorm[0];
+  const ph = passBoxNorm[3] - passBoxNorm[1];
+  const inFrameBoxNorm: readonly [number, number, number, number] = [
+    passBoxNorm[0] + cu0 * pw,
+    passBoxNorm[1] + cv0 * ph,
+    passBoxNorm[0] + cu1 * pw,
+    passBoxNorm[1] + cv1 * ph,
+  ];
+
   return {
     extracted: true,
     layer: {
@@ -1778,6 +1873,7 @@ function sliceCompositeSheetLayer25D(
       height: outH,
       rgba: outRgba,
       placementBoxNorm: [(wx0 + 1) * 0.5, (1 - wy1) * 0.5, (wx1 + 1) * 0.5, (1 - wy0) * 0.5],
+      inFrameBoxNorm,
     },
   };
 }
@@ -2119,8 +2215,23 @@ function matchLayerBoxToReferenceGrid25D(
   const padFracW = tw / width;
   const padFracY = minY / height;
   const padFracH = th / height;
-  const [aspMin, aspMax] = search.aspectRange ?? [0.88, 1.14];
+  // Isotropic aspect-ratio lock (`[0.96, 1.04]`): prevents `--rekey --alpha-trim` from ever stretching facial proportions!
+  const [aspMin, aspMax] = search.aspectRange ?? [0.96, 1.04];
   const hSpan = Math.max(0.05, search.hRange[1] - search.hRange[0]);
+
+  const priorBox = layer.inFrameBoxNorm;
+  const priorValid = Boolean(
+    priorBox &&
+      (priorBox[0] + priorBox[2]) * 0.5 >= search.cxRange[0] - 0.06 &&
+      (priorBox[0] + priorBox[2]) * 0.5 <= search.cxRange[1] + 0.06 &&
+      (priorBox[1] + priorBox[3]) * 0.5 >= search.cyRange[0] - 0.06 &&
+      (priorBox[1] + priorBox[3]) * 0.5 <= search.cyRange[1] + 0.06 &&
+      (priorBox[3] - priorBox[1]) * padFracH >= search.hRange[0] * 0.8 &&
+      (priorBox[3] - priorBox[1]) * padFracH <= search.hRange[1] * 1.2,
+  );
+  const priorCx = priorBox ? (priorBox[0] + priorBox[2]) * 0.5 : 0.5;
+  const priorCy = priorBox ? (priorBox[1] + priorBox[3]) * 0.5 : 0.5;
+  const priorTightH = priorBox ? (priorBox[3] - priorBox[1]) * padFracH : 0.25;
 
   const evalLoss = (cx: number, cy: number, tightHNorm: number, aspMul: number, useCoarseRgb = false): number => {
     const tightWNorm = tightHNorm * spriteAspect * aspMul;
@@ -2205,7 +2316,10 @@ function matchLayerBoxToReferenceGrid25D(
     const visFrac = visWeight / Math.max(1e-5, totalWeight);
     const hidePenalty = visFrac < 0.10 ? (0.10 - visFrac) * 180 : 0;
     const coverageReward = 7.2 * ((tightHNorm - search.hRange[0]) / hSpan);
-    return errSum / Math.max(1e-5, wSum) + haloPenalty + hidePenalty - coverageReward;
+    const priorPenalty = priorValid
+      ? (Math.abs(cx - priorCx) + Math.abs(cy - priorCy) + Math.abs(tightHNorm - priorTightH)) * 4.5
+      : 0;
+    return errSum / Math.max(1e-5, wSum) + haloPenalty + hidePenalty + priorPenalty - coverageReward;
   };
 
   let bestCx = (search.cxRange[0] + search.cxRange[1]) * 0.5;
@@ -2399,9 +2513,11 @@ function carveRedundantTorsoSleeves25D(
       const outerFrac = Math.abs(uNorm - tMidX) / Math.max(1e-4, tHalfW);
       if (outerFrac <= 0.46) continue;
       for (const arm of arms) {
-        const s = sampleArmAt(arm, uNorm, vNorm);
-        if (s && s[3] >= 130) {
-          const seamFade = smoothstep(0.46, 0.56, outerFrac);
+        const ab = arm.placementBoxNorm;
+        const probeV = ab && vNorm >= ab[1] - 0.045 && vNorm < ab[1] + 0.02 ? ab[1] + 0.025 : vNorm;
+        const s = sampleArmAt(arm, uNorm, probeV);
+        if (s && s[3] >= 120) {
+          const seamFade = smoothstep(0.44, 0.55, outerFrac);
           carved[ti + 3] = Math.round(ta * (1 - seamFade));
         }
       }
@@ -2733,6 +2849,377 @@ export function registerExtractedLayersToReference25D(
     byId.set('mouth', { ...mouth, placementBoxNorm: mouthBox });
   }
 
+  // 6. Synthesize clean shaded cylindrical neck plug (erases any model-drawn chin line on `neck`!)
+  const curNeck = byId.get('neck');
+  const curFace = byId.get('face_base');
+  if (curNeck && curFace && isReal('face_base')) {
+    byId.set('neck', ensureNeckChinPlug25D(curNeck, curFace));
+  }
+
+  // 7. Full-Resolution Optical Anchor Stack: locks unoccluded visible rest pixels directly to crisp `normRef` original art
+  // and propagates a smooth diffused color-bias field into occluded inpainted areas!
+  const ordered = PORTRAIT_LAYERS_25D.map((s) => byId.get(s.id)!);
+  if (normRef.width >= 200 && normRef.height >= 200) {
+    return applyOpticalAnchorStack25D(ordered, normRef, extractedMask);
+  }
+  return ordered;
+}
+
+/**
+ * Repairs `neck` into a seamless cel-shaded cylindrical neck column matched to `face_base`'s skin tone,
+ * erasing any horizontal chin line drawn by the image model and extending a smooth 42px plug behind the jaw.
+ */
+export function ensureNeckChinPlug25D(
+  neckLayer: RawPortraitLayerRgba25D,
+  faceLayer: RawPortraitLayerRgba25D,
+): RawPortraitLayerRgba25D {
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  const fw = faceLayer.width;
+  const fh = faceLayer.height;
+  for (let y = Math.floor(fh * 0.42); y < Math.ceil(fh * 0.76); y += 2) {
+    for (let x = Math.floor(fw * 0.36); x < Math.ceil(fw * 0.64); x += 2) {
+      const i4 = (y * fw + x) * 4;
+      if (faceLayer.rgba[i4 + 3]! >= 190) {
+        rs.push(faceLayer.rgba[i4]!);
+        gs.push(faceLayer.rgba[i4 + 1]!);
+        bs.push(faceLayer.rgba[i4 + 2]!);
+      }
+    }
+  }
+  if (rs.length < 8) return neckLayer;
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = rs.length >>> 1;
+  const skinBase: Rgb = [rs[mid]!, gs[mid]!, bs[mid]!];
+  const skinShadow: Rgb = mixRgb(skinBase, [168, 108, 102], 0.28);
+  const skinLine: Rgb = mixRgb(skinBase, [68, 38, 36], 0.74);
+
+  const W = 192;
+  const H = 192;
+  const out = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    const vf = (y + 0.5) / H; // 0 = top behind jaw, 1 = collarbone base
+    if (vf < 0.04 || vf > 0.96) continue;
+    // Slight natural anatomical taper at mid-neck, widening gently at trapezius/collarbone base
+    const halfW = 0.29 + smoothstep(0.58, 0.96, vf) * 0.11;
+    const topCapFade = smoothstep(0.04, 0.11, vf);
+    const botCapFade = smoothstep(0.96, 0.88, vf);
+    const jawCastShadow = 1 - smoothstep(0.18, 0.56, vf);
+    for (let x = 0; x < W; x++) {
+      const uf = (x + 0.5) / W;
+      const dx = Math.abs(uf - 0.5);
+      if (dx > halfW + 0.025) continue;
+      const edgeDist = halfW - dx;
+      const alpha = clamp01((edgeDist + 0.012) / 0.022) * topCapFade * botCapFade;
+      if (alpha <= 0.01) continue;
+      const sideShade = smoothstep(halfW * 0.45, halfW, dx) * 0.42;
+      const shadeT = clamp01(0.22 + jawCastShadow * 0.58 + sideShade);
+      let rgb = mixRgb(skinBase, skinShadow, shadeT);
+      // Crisp side contour lines ONLY on the vertical neck sides (`vf > 0.26`), ZERO horizontal chin line at top!
+      if (vf > 0.24 && vf < 0.88 && edgeDist < 0.022) {
+        const lineMix = (1 - clamp01(edgeDist / 0.022)) * smoothstep(0.24, 0.34, vf) * 0.82;
+        rgb = mixRgb(rgb, skinLine, lineMix);
+      }
+      const i4 = (y * W + x) * 4;
+      out[i4] = rgb[0];
+      out[i4 + 1] = rgb[1];
+      out[i4 + 2] = rgb[2];
+      out[i4 + 3] = Math.round(alpha * 255);
+    }
+  }
+  return {
+    id: 'neck',
+    width: W,
+    height: H,
+    rgba: out,
+    placementBoxNorm: neckLayer.placementBoxNorm,
+  };
+}
+
+function resampleRgbaBilinear25D(
+  src: Uint8ClampedArray,
+  sw: number,
+  sh: number,
+  dw: number,
+  dh: number,
+): Uint8ClampedArray {
+  if (sw === dw && sh === dh) return new Uint8ClampedArray(src);
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  for (let y = 0; y < dh; y++) {
+    const sy = Math.max(0, Math.min(sh - 1, ((y + 0.5) / dh) * sh - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(sh - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.max(0, Math.min(sw - 1, ((x + 0.5) / dw) * sw - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(sw - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = (y0 * sw + x0) * 4;
+      const i10 = (y0 * sw + x1) * 4;
+      const i01 = (y1 * sw + x0) * 4;
+      const i11 = (y1 * sw + x1) * 4;
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+      const a00 = src[i00 + 3]! * w00;
+      const a10 = src[i10 + 3]! * w10;
+      const a01 = src[i01 + 3]! * w01;
+      const a11 = src[i11 + 3]! * w11;
+      const aSum = a00 + a10 + a01 + a11;
+      const di = (y * dw + x) * 4;
+      if (aSum <= 1e-3) continue;
+      out[di] = Math.round((src[i00]! * a00 + src[i10]! * a10 + src[i01]! * a01 + src[i11]! * a11) / aSum);
+      out[di + 1] = Math.round((src[i00 + 1]! * a00 + src[i10 + 1]! * a10 + src[i01 + 1]! * a01 + src[i11 + 1]! * a11) / aSum);
+      out[di + 2] = Math.round((src[i00 + 2]! * a00 + src[i10 + 2]! * a10 + src[i01 + 2]! * a01 + src[i11 + 2]! * a11) / aSum);
+      out[di + 3] = Math.round(aSum);
+    }
+  }
+  return out;
+}
+
+/**
+ * Full-Resolution Optical Anchor Stack:
+ * 1) Upsamples extracted sprite layers to match `normRef`'s crisp pixel density (up to `576px` per part),
+ * 2) Anchors unoccluded front-visible rest pixels (`aboveAlpha < 0.06`, interior `>= 2px` from alpha silhouette)
+ *    directly to `normRef`'s original artist lineart & shading,
+ * 3) Diffuses a smooth `16x16` Laplace color-bias field into occluded inpainted areas (forehead under bangs,
+ *    sleeveless torso under scarf/strap) so animated parts reveal zero color or value seam!
+ */
+export function applyOpticalAnchorStack25D(
+  layers: readonly RawPortraitLayerRgba25D[],
+  normRef: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray },
+  extractedMask?: ReadonlySet<PortraitLayerId25D>,
+): RawPortraitLayerRgba25D[] {
+  const rw = normRef.width;
+  const rh = normRef.height;
+  const refRgba = normRef.rgba;
+  const isReal = (id: PortraitLayerId25D) => !extractedMask || extractedMask.has(id);
+
+  const byId = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
+  for (const l of layers) byId.set(l.id, l);
+
+  // Exclusion zones on `face_base` so animated eyes, brows, and mouth NEVER stamp static strokes onto bare facial skin!
+  const featureBoxes: Array<readonly [number, number, number, number]> = [];
+  for (const fid of ['eye_sclera', 'iris_left', 'iris_right', 'eyebrows', 'mouth'] as const) {
+    const fb = byId.get(fid)?.placementBoxNorm;
+    if (fb) {
+      const padX = (fb[2] - fb[0]) * 0.14;
+      const padY = (fb[3] - fb[1]) * 0.24;
+      featureBoxes.push([fb[0] - padX, fb[1] - padY, fb[2] + padX, fb[3] + padY]);
+    }
+  }
+
+  const ANCHORABLE = new Set<PortraitLayerId25D>([
+    'front_hair',
+    'shoulder_accessories',
+    'collar_ribbon',
+    'outfit_front',
+    'face_base',
+    'arm_left',
+    'arm_right',
+    'torso',
+    'cloak_back',
+    'back_hair',
+  ]);
+
+  // Front-to-back cumulative occlusion map on a fast 512x512 (or rw x rh) canvas
+  const occW = Math.min(768, rw);
+  const occH = Math.min(768, rh);
+  const aboveAlpha = new Float32Array(occW * occH);
+
+  const sampleRefBilinear = (uNorm: number, vNorm: number): [number, number, number, number] => {
+    const sx = Math.max(0, Math.min(rw - 1, uNorm * rw - 0.5));
+    const sy = Math.max(0, Math.min(rh - 1, vNorm * rh - 0.5));
+    const x0 = Math.floor(sx);
+    const y0 = Math.floor(sy);
+    const x1 = Math.min(rw - 1, x0 + 1);
+    const y1 = Math.min(rh - 1, y0 + 1);
+    const fx = sx - x0;
+    const fy = sy - y0;
+    const i00 = (y0 * rw + x0) * 4;
+    const i10 = (y0 * rw + x1) * 4;
+    const i01 = (y1 * rw + x0) * 4;
+    const i11 = (y1 * rw + x1) * 4;
+    const lerp4 = (c: number) =>
+      (refRgba[i00 + c]! * (1 - fx) + refRgba[i10 + c]! * fx) * (1 - fy) +
+      (refRgba[i01 + c]! * (1 - fx) + refRgba[i11 + c]! * fx) * fy;
+    return [lerp4(0), lerp4(1), lerp4(2), lerp4(3)];
+  };
+
+  // Traverse strictly FRONT-TO-BACK (`zOrder 16 -> 0`)
+  for (let zi = layers.length - 1; zi >= 0; zi--) {
+    let layer = layers[zi]!;
+    const box = layer.placementBoxNorm;
+    if (!box || !isReal(layer.id)) continue;
+    const bwNorm = Math.max(1e-4, box[2] - box[0]);
+    const bhNorm = Math.max(1e-4, box[3] - box[1]);
+
+    if (ANCHORABLE.has(layer.id)) {
+      // Upsample layer toward reference pixel density (capped at 576px max side for compact atlas budget)
+      const targetW = Math.min(576, Math.max(layer.width, Math.round(bwNorm * rw)));
+      const targetH = Math.min(576, Math.max(layer.height, Math.round(bhNorm * rh)));
+      let lw = layer.width;
+      let lh = layer.height;
+      let lRgba: Uint8ClampedArray = new Uint8ClampedArray(layer.rgba);
+      if (targetW > lw * 1.12 || targetH > lh * 1.12) {
+        const scale = Math.min(576 / Math.max(lw, lh), Math.max(targetW / lw, targetH / lh));
+        lw = Math.max(8, Math.round(lw * scale));
+        lh = Math.max(8, Math.round(lh * scale));
+        lRgba = resampleRgbaBilinear25D(layer.rgba, layer.width, layer.height, lw, lh);
+      }
+
+      // Compute inward distance to transparent border so silhouette anti-aliased edges never pull backdrop RGB
+      const transMask = new Uint8Array(lw * lh);
+      let hasTrans = false;
+      for (let i = 0; i < lw * lh; i++) {
+        if (lRgba[i * 4 + 3]! < 165) {
+          transMask[i] = 1;
+          hasTrans = true;
+        }
+      }
+      const inwardDistSq = hasTrans ? compute2dEdtSq25D(transMask, lw, lh) : null;
+
+      // Coarse 12x12 color-bias accumulator for smooth Laplace diffusion into occluded regions
+      const BG = 12;
+      const biasR = new Float32Array(BG * BG);
+      const biasG = new Float32Array(BG * BG);
+      const biasB = new Float32Array(BG * BG);
+      const biasW = new Float32Array(BG * BG);
+      const anchoredTag = new Uint8Array(lw * lh);
+
+      for (let y = 0; y < lh; y++) {
+        const vNorm = box[1] + ((y + 0.5) / lh) * bhNorm;
+        if (vNorm < 0 || vNorm >= 1) continue;
+        const oy = Math.min(occH - 1, Math.max(0, Math.floor(vNorm * occH)));
+        const byIdx = Math.min(BG - 1, Math.floor((y / lh) * BG));
+        for (let x = 0; x < lw; x++) {
+          const i = y * lw + x;
+          const i4 = i * 4;
+          const a = lRgba[i4 + 3]!;
+          if (a < 180) continue;
+          if (inwardDistSq && inwardDistSq[i]! < 5.0) continue; // >= 2.24px strictly inside opaque silhouette
+
+          const uNorm = box[0] + ((x + 0.5) / lw) * bwNorm;
+          if (uNorm < 0 || uNorm >= 1) continue;
+          const ox = Math.min(occW - 1, Math.max(0, Math.floor(uNorm * occW)));
+          if (aboveAlpha[oy * occW + ox]! >= 0.06) continue; // occluded by a foreground layer
+
+          if (layer.id === 'face_base') {
+            let inFeature = false;
+            for (const fb of featureBoxes) {
+              if (uNorm >= fb[0] && uNorm <= fb[2] && vNorm >= fb[1] && vNorm <= fb[3]) {
+                inFeature = true;
+                break;
+              }
+            }
+            if (inFeature) continue;
+          }
+
+          const refSample = sampleRefBilinear(uNorm, vNorm);
+          if (refSample[3] < 180) continue;
+          const lr = lRgba[i4]!;
+          const lg = lRgba[i4 + 1]!;
+          const lb = lRgba[i4 + 2]!;
+          const diff = (Math.abs(lr - refSample[0]) + Math.abs(lg - refSample[1]) + Math.abs(lb - refSample[2])) / 3;
+          if (diff > 54) continue; // semantic mismatch guard (e.g. unextracted strand or accessory)
+
+          const dr = refSample[0] - lr;
+          const dg = refSample[1] - lg;
+          const db = refSample[2] - lb;
+          const lockMix = 0.86 * (1 - smoothstep(32, 54, diff));
+          lRgba[i4] = Math.max(0, Math.min(255, Math.round(lr + dr * lockMix)));
+          lRgba[i4 + 1] = Math.max(0, Math.min(255, Math.round(lg + dg * lockMix)));
+          lRgba[i4 + 2] = Math.max(0, Math.min(255, Math.round(lb + db * lockMix)));
+          anchoredTag[i] = 1;
+
+          const bxIdx = Math.min(BG - 1, Math.floor((x / lw) * BG));
+          const bi = byIdx * BG + bxIdx;
+          biasR[bi]! += dr;
+          biasG[bi]! += dg;
+          biasB[bi]! += db;
+          biasW[bi]! += 1;
+        }
+      }
+
+      // Normalize seeded cells and diffuse bias smoothly into occluded cells (`20` Gauss-Seidel Laplace sweeps)
+      const known = new Uint8Array(BG * BG);
+      let seededCount = 0;
+      for (let bi = 0; bi < BG * BG; bi++) {
+        if (biasW[bi]! > 0) {
+          biasR[bi]! /= biasW[bi]!;
+          biasG[bi]! /= biasW[bi]!;
+          biasB[bi]! /= biasW[bi]!;
+          known[bi] = 1;
+          seededCount++;
+        }
+      }
+      if (seededCount >= 2) {
+        for (let iter = 0; iter < 20; iter++) {
+          for (let gy = 0; gy < BG; gy++) {
+            for (let gx = 0; gx < BG; gx++) {
+              const bi = gy * BG + gx;
+              if (known[bi]!) continue;
+              let sr = 0;
+              let sg = 0;
+              let sb = 0;
+              let cnt = 0;
+              if (gx > 0) { sr += biasR[bi - 1]!; sg += biasG[bi - 1]!; sb += biasB[bi - 1]!; cnt++; }
+              if (gx + 1 < BG) { sr += biasR[bi + 1]!; sg += biasG[bi + 1]!; sb += biasB[bi + 1]!; cnt++; }
+              if (gy > 0) { sr += biasR[bi - BG]!; sg += biasG[bi - BG]!; sb += biasB[bi - BG]!; cnt++; }
+              if (gy + 1 < BG) { sr += biasR[bi + BG]!; sg += biasG[bi + BG]!; sb += biasB[bi + BG]!; cnt++; }
+              if (cnt > 0) {
+                biasR[bi] = sr / cnt;
+                biasG[bi] = sg / cnt;
+                biasB[bi] = sb / cnt;
+              }
+            }
+          }
+        }
+        // Apply gentle 62% color-temperature harmonization to occluded inpainted pixels
+        for (let y = 0; y < lh; y++) {
+          const byIdx = Math.min(BG - 1, Math.floor((y / lh) * BG));
+          for (let x = 0; x < lw; x++) {
+            const i = y * lw + x;
+            if (anchoredTag[i]! || lRgba[i * 4 + 3]! < 32) continue;
+            const bxIdx = Math.min(BG - 1, Math.floor((x / lw) * BG));
+            const bi = byIdx * BG + bxIdx;
+            const i4 = i * 4;
+            lRgba[i4] = Math.max(0, Math.min(255, Math.round(lRgba[i4]! + biasR[bi]! * 0.62)));
+            lRgba[i4 + 1] = Math.max(0, Math.min(255, Math.round(lRgba[i4 + 1]! + biasG[bi]! * 0.62)));
+            lRgba[i4 + 2] = Math.max(0, Math.min(255, Math.round(lRgba[i4 + 2]! + biasB[bi]! * 0.62)));
+          }
+        }
+      }
+
+      layer = { ...layer, width: lw, height: lh, rgba: lRgba };
+      byId.set(layer.id, layer);
+    }
+
+    // Stamp current layer's alpha into `aboveAlpha` occlusion buffer before processing deeper layers
+    const ox0 = Math.max(0, Math.floor(box[0] * occW));
+    const ox1 = Math.min(occW - 1, Math.ceil(box[2] * occW));
+    const oy0 = Math.max(0, Math.floor(box[1] * occH));
+    const oy1 = Math.min(occH - 1, Math.ceil(box[3] * occH));
+    for (let oy = oy0; oy <= oy1; oy++) {
+      const vNorm = (oy + 0.5) / occH;
+      const ly = Math.min(layer.height - 1, Math.max(0, Math.floor(((vNorm - box[1]) / bhNorm) * layer.height)));
+      for (let ox = ox0; ox <= ox1; ox++) {
+        const uNorm = (ox + 0.5) / occW;
+        const lx = Math.min(layer.width - 1, Math.max(0, Math.floor(((uNorm - box[0]) / bwNorm) * layer.width)));
+        const sa = layer.rgba[(ly * layer.width + lx) * 4 + 3]! / 255;
+        if (sa > 0.01) {
+          const oi = oy * occW + ox;
+          aboveAlpha[oi] = aboveAlpha[oi]! + sa * (1 - aboveAlpha[oi]!);
+        }
+      }
+    }
+  }
+
   return PORTRAIT_LAYERS_25D.map((s) => byId.get(s.id)!);
 }
 
@@ -2879,6 +3366,7 @@ export function decomposeCompositeSheetsToLayers25D(options: {
   readonly bodySheet: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray };
   readonly headSheet: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray };
   readonly normRef?: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray };
+  readonly headCropBoxNorm?: readonly [number, number, number, number];
   readonly chromaOptions?: ChromaKeyOptions25D;
   readonly bodyGrid?: readonly [number, number];
   readonly headGrid?: readonly [number, number];
@@ -2887,6 +3375,10 @@ export function decomposeCompositeSheetsToLayers25D(options: {
   const fallbackLayers = createProceduralPortraitLayers25D({ resolutionPx: 384, ...pal });
   const fallbackById = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
   for (const fl of fallbackLayers) fallbackById.set(fl.id, fl);
+
+  const headCrop =
+    options.headCropBoxNorm ??
+    (options.normRef ? detectHeadCropBoxNorm25D(options.normRef) : ([0.18, 0.04, 0.82, 0.56] as const));
 
   const bodyIds = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass').map((l) => l.id);
   const headIds = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'head-pass').map((l) => l.id);
@@ -2903,6 +3395,7 @@ export function decomposeCompositeSheetsToLayers25D(options: {
       bRows,
       fallbackById.get(id)!,
       options.chromaOptions,
+      [0, 0, 1, 1],
     );
     if (r.extracted) extractedIds.add(id);
     return r.layer;
@@ -2916,6 +3409,7 @@ export function decomposeCompositeSheetsToLayers25D(options: {
       hRows,
       fallbackById.get(id)!,
       options.chromaOptions,
+      headCrop,
     );
     if (r.extracted) extractedIds.add(id);
     return r.layer;
@@ -2979,7 +3473,7 @@ export function createMultimodalPortraitDecomposer25D(
   const decodeImg = config.decodeImageBytes ?? decodeImageRgbaAsync25D;
   const timeoutMs = Math.max(1000, config.timeoutMs ?? 75_000);
   const maxHttpRetries = Math.max(0, config.maxHttpRetries ?? 2);
-  const uploadMaxSidePx = Math.max(256, config.uploadMaxSidePx ?? 768);
+  const uploadMaxSidePx = Math.max(256, config.uploadMaxSidePx ?? 1024);
 
   async function fetchWithTimeoutAndRetry(
     passLabel: string,
@@ -3081,9 +3575,20 @@ export function createMultimodalPortraitDecomposer25D(
     const url = `${baseEndpoint}/models/${encodeURIComponent(model)}:generateContent`;
     const bodyStr = JSON.stringify({
       contents: [{ role: 'user', parts }],
-      generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+      generationConfig: {
+        responseModalities: ['IMAGE', 'TEXT'],
+        imageConfig: { aspectRatio: '1:1', imageSize: '2K' },
+      },
     });
-    const resp = await fetchWithTimeoutAndRetry(`${passId}-pass`, url, bodyStr);
+    let resp = await fetchWithTimeoutAndRetry(`${passId}-pass`, url, bodyStr);
+    // Automatic fallback if an endpoint does not recognize `imageConfig` (HTTP 400)
+    if (!resp.ok && resp.status === 400) {
+      const fallbackBody = JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+      });
+      resp = await fetchWithTimeoutAndRetry(`${passId}-pass`, url, fallbackBody);
+    }
     if (!resp.ok) {
       let detail = '';
       if (typeof resp.text === 'function') {
@@ -3164,6 +3669,7 @@ export function createMultimodalPortraitDecomposer25D(
           grid[1],
           fallbackById.get(id)!,
           config.chromaOptions,
+          placementBoxNorm,
         );
         if (sliced.extracted) extractedIds.add(id);
         return sliced.layer;
@@ -3194,6 +3700,7 @@ export function createMultimodalPortraitDecomposer25D(
     sheetBytes: Uint8Array,
     expectedIds: readonly PortraitLayerId25D[],
     grid: readonly [number, number],
+    placementBoxNorm: readonly [number, number, number, number],
     fallbackById: ReadonlyMap<PortraitLayerId25D, RawPortraitLayerRgba25D>,
   ): Promise<{ layers: RawPortraitLayerRgba25D[]; extractedIds: Set<PortraitLayerId25D>; fromCompositeSheet: boolean }> {
     config.onProgress?.(`reusing cached ${passId}-pass sheet (${Math.round(sheetBytes.byteLength / 1024)} KB, 0 API calls)`);
@@ -3208,6 +3715,7 @@ export function createMultimodalPortraitDecomposer25D(
         grid[1],
         fallbackById.get(id)!,
         config.chromaOptions,
+        placementBoxNorm,
       );
       if (sliced.extracted) extractedIds.add(id);
       return sliced.layer;
@@ -3239,7 +3747,7 @@ export function createMultimodalPortraitDecomposer25D(
 
       const bodyRes =
         onlyPass === 'head' && cachedBody
-          ? await sliceCachedSheet('body', cachedBody, input.prompts.bodyLayers, input.prompts.bodyGrid ?? [3, 3], fallbackById)
+          ? await sliceCachedSheet('body', cachedBody, input.prompts.bodyLayers, input.prompts.bodyGrid ?? [3, 3], [0, 0, 1, 1], fallbackById)
           : await runSinglePass(
               'body',
               '[1/3]',
@@ -3253,7 +3761,7 @@ export function createMultimodalPortraitDecomposer25D(
 
       const headRes =
         onlyPass === 'body' && cachedHead
-          ? await sliceCachedSheet('head', cachedHead, input.prompts.headLayers, input.prompts.headGrid ?? [4, 2], fallbackById)
+          ? await sliceCachedSheet('head', cachedHead, input.prompts.headLayers, input.prompts.headGrid ?? [4, 2], input.prompts.headCropBoxNorm, fallbackById)
           : await runSinglePass(
               'head',
               '[2/3]',
@@ -3803,6 +4311,15 @@ export function cleanPortraitLayerAlpha25D(
 // 5. Bowyer-Watson 2D Delaunay Triangulation & 21-Vertex 5-Vowel Mouth Morphs
 // ============================================================================
 
+export interface PortraitEyeMorphs25D {
+  /** Per-vertex `(dx, dy)` delta applied when viewer-left eye closes (`blinkLeft = 1`). */
+  readonly blinkLeft: Float32Array;
+  /** Per-vertex `(dx, dy)` delta applied when viewer-right eye closes (`blinkRight = 1`). */
+  readonly blinkRight: Float32Array;
+  /** Optional per-vertex `(dx, dy)` happy lower-lid arch delta applied on `smile = 1`. */
+  readonly smile?: Float32Array;
+}
+
 export interface PortraitLayerMesh25D {
   readonly id: PortraitLayerId25D;
   readonly zOrder: number;
@@ -3819,6 +4336,10 @@ export interface PortraitLayerMesh25D {
   readonly deformWeights: Float32Array;
   /** Optional 5-vowel `(dx, dy)` morph deltas (`length = vertexCount * 2` per vowel) on `'mouth'`. */
   readonly vowelMorphs?: Readonly<Record<PortraitVowel25D, Float32Array>>;
+  /** Optional smile `(dx, dy)` morph delta (`length = vertexCount * 2`) on `'mouth'`. */
+  readonly smileMorph?: Float32Array;
+  /** Optional anatomical eyelid-curtain & wink `(dx, dy)` morph deltas on `'eye_catchlight'`. */
+  readonly eyeMorphs?: PortraitEyeMorphs25D;
 }
 
 interface Tri2D {
@@ -3989,8 +4510,12 @@ function computeVertexDeformWeights25D(
 }
 
 /**
- * Synthesizes a dedicated `7x3 = 21`-vertex (`24` CCW triangles) lip & oral-cavity deformation grid
- * with pre-baked normalized `(dx, dy)` morph targets for all 5 canonical vowels (`A, I, U, E, O`).
+ * Synthesizes a 2-submesh (`49`-vertex, `48` CCW-triangle) Painter's-Order anatomical mouth rig:
+ * - Submesh A (`21` verts, `24` tris, drawn FIRST): inner oral cavity (upper teeth arch + warm oral shadow + rosy tongue),
+ *   tucked 100% behind the opaque lip skin flaps at rest (`0.000px` leak) and expanding smoothly across `A/I/U/E/O`;
+ * - Submesh B (`28` verts, `24` tris, drawn SECOND): disjoint Upper-Lip (`2x7`) & Lower-Lip (`2x7`) `face_base`-matched
+ *   skin flaps that meet at a crisp closed anime lip line at rest and part cleanly with zero triangle inversions!
+ * Falls back to the legacy single-grid `21`-vertex morph mesh when `dualZonePrepared` is `false`.
  */
 export function synthesizeMouthVowelMorphs25D(
   worldRect: readonly [number, number, number, number],
@@ -3999,76 +4524,220 @@ export function synthesizeMouthVowelMorphs25D(
   atlasHeight: number,
   zOrder: number,
   depthOffset: number,
+  dualZonePrepared = false,
 ): PortraitLayerMesh25D {
   const cols = 7;
-  const rows = 3;
-  const vCount = cols * rows; // 21 vertices
   const [minX, minY, maxX, maxY] = worldRect;
   const spanX = maxX - minX;
   const spanY = maxY - minY;
+  const midX = (minX + maxX) * 0.5;
+  const midY = (minY + maxY) * 0.5;
 
+  if (!dualZonePrepared) {
+    const rows = 3;
+    const vCount = cols * rows;
+    const restPositions = new Float32Array(vCount * 2);
+    const uvs = new Float32Array(vCount * 2);
+    const deformWeights = new Float32Array(vCount * 4);
+    for (let r = 0; r < rows; r++) {
+      const ty = r / (rows - 1);
+      const wy = maxY - ty * spanY;
+      for (let c = 0; c < cols; c++) {
+        const tx = c / (cols - 1);
+        const wx = minX + tx * spanX;
+        const vi = r * cols + c;
+        restPositions[vi * 2] = wx;
+        restPositions[vi * 2 + 1] = wy;
+        uvs[vi * 2] = (atlasFrame.x + tx * atlasFrame.w) / atlasWidth;
+        uvs[vi * 2 + 1] = (atlasFrame.y + ty * atlasFrame.h) / atlasHeight;
+        deformWeights[vi * 4] = 1.0;
+        deformWeights[vi * 4 + 1] = ty * 0.75;
+        deformWeights[vi * 4 + 2] = -1;
+        deformWeights[vi * 4 + 3] = ty;
+      }
+    }
+    const tris: number[] = [];
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        const tl = r * cols + c;
+        const tr = tl + 1;
+        const bl = (r + 1) * cols + c;
+        const br = bl + 1;
+        tris.push(tl, bl, tr, tr, bl, br);
+      }
+    }
+    const makeLegacyMorph = (widthScale: number, openTop: number, openBottom: number, cornerLift: number): Float32Array => {
+      const delta = new Float32Array(vCount * 2);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const tx = c / (cols - 1);
+          const signedX = (tx - 0.5) * 2;
+          const arch = Math.cos(signedX * Math.PI * 0.5);
+          const cornerWeight = 1 - arch;
+          const vi = r * cols + c;
+          delta[vi * 2] = signedX * (widthScale - 1) * spanX * 0.42;
+          let dy = cornerLift * cornerWeight * spanY;
+          if (r === 0) dy += openTop * arch * spanY;
+          else if (r === 1) dy += (openTop - openBottom) * 0.32 * arch * spanY;
+          else dy -= openBottom * arch * spanY;
+          delta[vi * 2 + 1] = dy;
+        }
+      }
+      return delta;
+    };
+    return {
+      id: 'mouth',
+      zOrder,
+      role: 'mouth',
+      depthOffset,
+      vertexCount: vCount,
+      restPositions,
+      uvs,
+      indices: new Uint16Array(tris),
+      deformWeights,
+      vowelMorphs: {
+        A: makeLegacyMorph(0.96, 0.22, 0.72, 0.02),
+        I: makeLegacyMorph(1.24, 0.10, 0.22, 0.12),
+        U: makeLegacyMorph(0.64, 0.14, 0.30, -0.04),
+        E: makeLegacyMorph(1.14, 0.16, 0.48, 0.08),
+        O: makeLegacyMorph(0.78, 0.20, 0.62, -0.02),
+      },
+      smileMorph: makeLegacyMorph(1.14, 0.0, 0.0, 0.16),
+    };
+  }
+
+  // Dual-Zone Studio Anatomical Mouth Rig (`21` oral-cavity verts + `14` upper-lip verts + `14` lower-lip verts = `49` verts)
+  const vCount = 49;
   const restPositions = new Float32Array(vCount * 2);
   const uvs = new Float32Array(vCount * 2);
   const deformWeights = new Float32Array(vCount * 4);
+  const tris: number[] = [];
 
-  for (let r = 0; r < rows; r++) {
-    const ty = r / (rows - 1); // 0 = top (upper lip), 0.5 = oral midline, 1 = bottom (lower lip)
-    const wy = maxY - ty * spanY;
+  const setVert = (vi: number, wx: number, wy: number, uLoc: number, vLoc: number, jawMul: number) => {
+    restPositions[vi * 2] = wx;
+    restPositions[vi * 2 + 1] = wy;
+    uvs[vi * 2] = (atlasFrame.x + clamp01(uLoc) * atlasFrame.w) / atlasWidth;
+    uvs[vi * 2 + 1] = (atlasFrame.y + clamp01(vLoc) * atlasFrame.h) / atlasHeight;
+    deformWeights[vi * 4] = 1.0;
+    deformWeights[vi * 4 + 1] = jawMul;
+    deformWeights[vi * 4 + 2] = -1;
+    deformWeights[vi * 4 + 3] = vLoc;
+  };
+
+  // Submesh A (`0..20`): 3x7 Oral Cavity tucked strictly behind opaque lip skin core at rest
+  const cavHalfW = spanX * 0.30;
+  const cavHalfH = spanY * 0.13;
+  const cavVLoc = [0.04, 0.24, 0.44] as const;
+  for (let r = 0; r < 3; r++) {
+    const wy = midY + (1 - r) * cavHalfH;
     for (let c = 0; c < cols; c++) {
-      const tx = c / (cols - 1); // 0 = left corner, 0.5 = center, 1 = right corner
-      const wx = minX + tx * spanX;
-      const vi = r * cols + c;
-      restPositions[vi * 2] = wx;
-      restPositions[vi * 2 + 1] = wy;
-      uvs[vi * 2] = (atlasFrame.x + tx * atlasFrame.w) / atlasWidth;
-      uvs[vi * 2 + 1] = (atlasFrame.y + ty * atlasFrame.h) / atlasHeight;
-      deformWeights[vi * 4] = 1.0;
-      deformWeights[vi * 4 + 1] = ty * 0.75; // lower lip rides jaw opening
-      deformWeights[vi * 4 + 2] = -1;
-      deformWeights[vi * 4 + 3] = ty;
+      const tx = c / (cols - 1);
+      const wx = midX + (tx - 0.5) * 2 * cavHalfW;
+      setVert(r * cols + c, wx, wy, 0.08 + tx * 0.84, cavVLoc[r]!, r * 0.38);
     }
   }
-
-  const tris: number[] = [];
-  for (let r = 0; r < rows - 1; r++) {
+  for (let r = 0; r < 2; r++) {
     for (let c = 0; c < cols - 1; c++) {
       const tl = r * cols + c;
       const tr = tl + 1;
       const bl = (r + 1) * cols + c;
       const br = bl + 1;
-      // Note: wy decreases as r increases, so CCW in (+X right, +Y up) is (tl -> bl -> tr) and (tr -> bl -> br)!
       tris.push(tl, bl, tr, tr, bl, br);
     }
   }
 
-  const makeMorph = (widthScale: number, openTop: number, openBottom: number, cornerLift: number): Float32Array => {
+  // Submesh B1 (`21..34`): 2x7 Upper Lip Skin Flap (`Row 0` top philtrum -> `Row 1` gentle smile lip parting line)
+  const seamEps = spanY * 0.002;
+  for (let c = 0; c < cols; c++) {
+    const tx = c / (cols - 1);
+    const signedX = (tx - 0.5) * 2;
+    const smileArc = spanY * 0.065 * signedX * signedX;
+    const wx = minX + tx * spanX;
+    setVert(21 + c, wx, maxY, tx, 0.53, 0.05);
+    setVert(28 + c, wx, midY + smileArc + seamEps, tx, 0.75, 0.12);
+  }
+  for (let c = 0; c < cols - 1; c++) {
+    const tl = 21 + c;
+    const tr = tl + 1;
+    const bl = 28 + c;
+    const br = bl + 1;
+    tris.push(tl, bl, tr, tr, bl, br);
+  }
+
+  // Submesh B2 (`35..48`): 2x7 Lower Lip Skin Flap (`Row 2` gentle smile lip parting line -> `Row 3` lower chin skin)
+  for (let c = 0; c < cols; c++) {
+    const tx = c / (cols - 1);
+    const signedX = (tx - 0.5) * 2;
+    const smileArc = spanY * 0.065 * signedX * signedX;
+    const wx = minX + tx * spanX;
+    setVert(35 + c, wx, midY + smileArc - seamEps, tx, 0.75, 0.68);
+    setVert(42 + c, wx, minY, tx, 0.97, 0.76);
+  }
+  for (let c = 0; c < cols - 1; c++) {
+    const tl = 35 + c;
+    const tr = tl + 1;
+    const bl = 42 + c;
+    const br = bl + 1;
+    tris.push(tl, bl, tr, tr, bl, br);
+  }
+
+  const makeAnatomicalMorph = (
+    widthScale: number,
+    openTop: number,
+    openBottom: number,
+    cornerLift: number,
+    cavWidthMul: number,
+  ): Float32Array => {
     const delta = new Float32Array(vCount * 2);
-    for (let r = 0; r < rows; r++) {
-      const ty = r / (rows - 1);
-      for (let c = 0; c < cols; c++) {
-        const tx = c / (cols - 1);
-        const signedX = (tx - 0.5) * 2; // -1..+1
-        const arch = Math.cos(signedX * Math.PI * 0.5); // 1 at center, 0 at corners
-        const cornerWeight = 1 - arch;
-        const vi = r * cols + c;
-        delta[vi * 2] = signedX * (widthScale - 1) * spanX * 0.42;
-        let dy = cornerLift * cornerWeight * spanY;
-        if (r === 0) dy += openTop * arch * spanY;
-        else if (r === 1) dy += (openTop - openBottom) * 0.32 * arch * spanY;
-        else dy -= openBottom * arch * spanY;
-        delta[vi * 2 + 1] = dy;
-      }
+    for (let c = 0; c < cols; c++) {
+      const tx = c / (cols - 1);
+      const signedX = (tx - 0.5) * 2; // -1..+1
+      const arch = Math.cos(signedX * Math.PI * 0.5); // 1 at center, 0 at mouth corners
+      const softArch = Math.pow(Math.max(0, arch), 0.78);
+      const cornerW = 1 - arch * 0.65;
+      const dxLip = signedX * (widthScale - 1) * spanX * 0.44;
+      const cLift = cornerLift * cornerW * spanY;
+
+      const lipTopLift = openTop * softArch * spanY;
+      const lipBotDrop = openBottom * softArch * spanY;
+
+      // Upper Lip Row 0 & Row 1 (`Row 0 > Row 1` strictly preserved!)
+      delta[(21 + c) * 2] = dxLip * 0.75;
+      delta[(21 + c) * 2 + 1] = lipTopLift * 0.70 + cLift * 0.65;
+      delta[(28 + c) * 2] = dxLip;
+      delta[(28 + c) * 2 + 1] = lipTopLift + cLift;
+
+      // Lower Lip Row 2 & Row 3 (`Row 2 > Row 3` strictly preserved!)
+      delta[(35 + c) * 2] = dxLip;
+      delta[(35 + c) * 2 + 1] = -lipBotDrop + cLift;
+      delta[(42 + c) * 2] = dxLip * 0.82;
+      delta[(42 + c) * 2 + 1] = -lipBotDrop * 1.04 + cLift * 0.55;
+
+      // Oral Cavity Rows 0..2 expand cleanly behind the parted lips (`y_r0 > y_r1 > y_r2` strictly preserved!)
+      const targetCavHalfW = spanX * 0.34 * widthScale * cavWidthMul;
+      const dxCav = signedX * (targetCavHalfW - cavHalfW);
+      const yTopTarget = midY + lipTopLift * 1.06 + cLift + cavHalfH * 0.35;
+      const yBotTarget = midY - lipBotDrop * 1.06 + cLift - cavHalfH * 0.35;
+      const yMidTarget = (yTopTarget + yBotTarget) * 0.5;
+
+      delta[(0 * cols + c) * 2] = dxCav;
+      delta[(0 * cols + c) * 2 + 1] = yTopTarget - restPositions[(0 * cols + c) * 2 + 1]!;
+      delta[(1 * cols + c) * 2] = dxCav;
+      delta[(1 * cols + c) * 2 + 1] = yMidTarget - restPositions[(1 * cols + c) * 2 + 1]!;
+      delta[(2 * cols + c) * 2] = dxCav * 0.92;
+      delta[(2 * cols + c) * 2 + 1] = yBotTarget - restPositions[(2 * cols + c) * 2 + 1]!;
     }
     return delta;
   };
 
   const vowelMorphs: Record<PortraitVowel25D, Float32Array> = {
-    A: makeMorph(0.96, 0.22, 0.72, 0.02),
-    I: makeMorph(1.24, 0.10, 0.22, 0.12),
-    U: makeMorph(0.64, 0.14, 0.30, -0.04),
-    E: makeMorph(1.14, 0.16, 0.48, 0.08),
-    O: makeMorph(0.78, 0.20, 0.62, -0.02),
+    A: makeAnatomicalMorph(0.98, 0.28, 0.54, 0.02, 1.02),
+    I: makeAnatomicalMorph(1.24, 0.11, 0.19, 0.11, 1.05),
+    U: makeAnatomicalMorph(0.62, 0.13, 0.24, -0.03, 0.86),
+    E: makeAnatomicalMorph(1.14, 0.19, 0.38, 0.08, 1.02),
+    O: makeAnatomicalMorph(0.76, 0.24, 0.48, -0.02, 0.94),
   };
+  const smileMorph = makeAnatomicalMorph(1.14, 0.0, 0.0, 0.15, 1.0);
 
   return {
     id: 'mouth',
@@ -4081,6 +4750,162 @@ export function synthesizeMouthVowelMorphs25D(
     indices: new Uint16Array(tris),
     deformWeights,
     vowelMorphs,
+    smileMorph,
+  };
+}
+
+export interface EyeSocketApertureLayout25D {
+  readonly leftEyeCenter: readonly [number, number];
+  readonly rightEyeCenter: readonly [number, number];
+  readonly apRx: number;
+  readonly apRy: number;
+  readonly curtainRx: number;
+  readonly curtainRy: number;
+}
+
+function synthesizeEyeApertureMesh25D(
+  layout: EyeSocketApertureLayout25D,
+  atlasFrame: { x: number; y: number; w: number; h: number },
+  atlasWidth: number,
+  atlasHeight: number,
+  zOrder: number,
+  depthOffset: number,
+): PortraitLayerMesh25D {
+  const cols = 9;
+  // 8 catchlight verts (0..7) + 2 eyes * (18 lower-guard verts + 18 upper-curtain verts) = 80 verts, 68 CCW triangles
+  const vCount = 8 + 2 * (cols * 4);
+  const restPositions = new Float32Array(vCount * 2);
+  const uvs = new Float32Array(vCount * 2);
+  const deformWeights = new Float32Array(vCount * 4);
+  const blinkLeft = new Float32Array(vCount * 2);
+  const blinkRight = new Float32Array(vCount * 2);
+  const smile = new Float32Array(vCount * 2);
+  const tris: number[] = [];
+
+  const setVert = (vi: number, wx: number, wy: number, uLoc: number, vLoc: number, gazeWeight: number) => {
+    restPositions[vi * 2] = wx;
+    restPositions[vi * 2 + 1] = wy;
+    uvs[vi * 2] = (atlasFrame.x + clamp01(uLoc) * atlasFrame.w) / atlasWidth;
+    uvs[vi * 2 + 1] = atlasHeight === 0 ? 0 : (atlasFrame.y + clamp01(vLoc) * atlasFrame.h) / atlasHeight;
+    deformWeights[vi * 4] = 1.0;
+    deformWeights[vi * 4 + 1] = 0.0;
+    deformWeights[vi * 4 + 2] = -1;
+    deformWeights[vi * 4 + 3] = gazeWeight; // 1.0 = sparkle (rides gaze), 0.0 = socket skin curtain (pinned to skull!)
+  };
+
+  const { leftEyeCenter, rightEyeCenter, apRx, apRy, curtainRx, curtainRy } = layout;
+  const spRx = apRx * 0.62;
+  const spRy = apRy * 0.62;
+
+  // 1. Left & Right Catchlight Sparkle Quads (`v = 0..7`, drawn FIRST so closing upper eyelid curtain covers them!)
+  const eyes: Array<{ cx: number; cy: number; u0: number; u1: number; isLeft: boolean }> = [
+    { cx: leftEyeCenter[0], cy: leftEyeCenter[1], u0: 0.04, u1: 0.46, isLeft: true },
+    { cx: rightEyeCenter[0], cy: rightEyeCenter[1], u0: 0.54, u1: 0.96, isLeft: false },
+  ];
+  for (let ei = 0; ei < 2; ei++) {
+    const e = eyes[ei]!;
+    const base = ei * 4;
+    setVert(base + 0, e.cx - spRx, e.cy + spRy, e.u0, 0.03, 1.0);
+    setVert(base + 1, e.cx + spRx, e.cy + spRy, e.u1, 0.03, 1.0);
+    setVert(base + 2, e.cx - spRx, e.cy - spRy, e.u0, 0.22, 1.0);
+    setVert(base + 3, e.cx + spRx, e.cy - spRy, e.u1, 0.22, 1.0);
+    tris.push(base + 0, base + 2, base + 1, base + 1, base + 2, base + 3);
+  }
+
+  // 2. Per-Eye Lower Cheek Aperture Guard + Upper Eyelid Skin Curtain & Curved Eyelash Arch
+  let cursor = 8;
+  for (let ei = 0; ei < 2; ei++) {
+    const e = eyes[ei]!;
+    const blinkArr = e.isLeft ? blinkLeft : blinkRight;
+    const tileU0 = e.isLeft ? 0.02 : 0.52;
+    const tileU1 = e.isLeft ? 0.48 : 0.98;
+
+    // 2a. Lower Cheek Aperture Guard (`2 x 9` verts, drawn BEFORE upper lid so upper lash rests cleanly on top!)
+    const lowBase = cursor;
+    cursor += cols * 2;
+    for (let c = 0; c < cols; c++) {
+      const tx = c / (cols - 1);
+      const signedX = (tx - 0.5) * 2;
+      const arch = Math.cos(signedX * Math.PI * 0.5);
+      const softArch = Math.pow(Math.max(0, arch), 0.82);
+      const wx = e.cx + signedX * curtainRx;
+      // Inside `|wx - cx| <= apRx` open the almond lower rim; outside clamp together to mask horizontal gaze overflow!
+      const inAp = clamp01((1 - Math.abs(signedX) * (curtainRx / Math.max(1e-4, apRx))) * 1.15);
+      const openBow = Math.pow(inAp, 0.78) * softArch;
+      const yLowerOpen = e.cy - apRy * (0.04 + 0.94 * openBow);
+      const yClosed = e.cy - apRy * (0.06 + 0.36 * openBow);
+      const yBotAnchor = e.cy - curtainRy;
+      const uLoc = tileU0 + tx * (tileU1 - tileU0);
+
+      // Row 0 of Lower Strip = Lower Eyelid Rim (`vLoc = 0.65`)
+      const vRim = lowBase + c;
+      setVert(vRim, wx, yLowerOpen, uLoc, 0.65, 0.0);
+      // At blink = 1, lower rim rises slightly (`+0.04 * apRy` overlap behind upper lash)
+      blinkArr[vRim * 2 + 1] = yClosed + apRy * 0.04 - yLowerOpen;
+      smile[vRim * 2 + 1] = apRy * 0.22 * openBow;
+
+      // Row 1 of Lower Strip = Cheek Base Anchor (`vLoc = 0.97`)
+      const vBot = lowBase + cols + c;
+      setVert(vBot, wx, yBotAnchor, uLoc, 0.97, 0.0);
+    }
+    for (let c = 0; c < cols - 1; c++) {
+      const tl = lowBase + c;
+      const tr = tl + 1;
+      const bl = lowBase + cols + c;
+      const br = bl + 1;
+      tris.push(tl, bl, tr, tr, bl, br);
+    }
+
+    // 2b. Upper Eyelid Skin Curtain + Curved Dark Upper Eyelash Arch (`2 x 9` verts, drawn LAST!)
+    const upBase = cursor;
+    cursor += cols * 2;
+    for (let c = 0; c < cols; c++) {
+      const tx = c / (cols - 1);
+      const signedX = (tx - 0.5) * 2;
+      const arch = Math.cos(signedX * Math.PI * 0.5);
+      const softArch = Math.pow(Math.max(0, arch), 0.76);
+      const wx = e.cx + signedX * curtainRx;
+      const inAp = clamp01((1 - Math.abs(signedX) * (curtainRx / Math.max(1e-4, apRx))) * 1.15);
+      const openBow = Math.pow(inAp, 0.75) * softArch;
+      const yTopAnchor = e.cy + curtainRy;
+      const yUpperOpen = e.cy + apRy * (0.02 + 0.98 * openBow);
+      const yClosed = e.cy - apRy * (0.08 + 0.40 * openBow);
+      const uLoc = tileU0 + tx * (tileU1 - tileU0);
+
+      // Row 0 of Upper Strip = Upper Socket / Brow-Bone Skin Anchor (`vLoc = 0.28`)
+      const vTop = upBase + c;
+      setVert(vTop, wx, yTopAnchor, uLoc, 0.28, 0.0);
+      blinkArr[vTop * 2 + 1] = -apRy * 0.08 * openBow;
+
+      // Row 1 of Upper Strip = Curved Upper Eyelash Arch (`vLoc = 0.58`) -> sweeps smoothly down to `yClosed`!
+      const vLash = upBase + cols + c;
+      setVert(vLash, wx, yUpperOpen, uLoc, 0.58, 0.0);
+      blinkArr[vLash * 2 + 1] = yClosed - yUpperOpen;
+    }
+    for (let c = 0; c < cols - 1; c++) {
+      const tl = upBase + c;
+      const tr = tl + 1;
+      const bl = upBase + cols + c;
+      const br = bl + 1;
+      tris.push(tl, bl, tr, tr, bl, br);
+    }
+  }
+
+  return {
+    id: 'eye_catchlight',
+    zOrder,
+    role: 'catchlight',
+    depthOffset,
+    vertexCount: vCount,
+    restPositions,
+    uvs,
+    indices: new Uint16Array(tris),
+    deformWeights,
+    eyeMorphs: {
+      blinkLeft,
+      blinkRight,
+      smile,
+    },
   };
 }
 
@@ -4094,10 +4919,25 @@ export function triangulatePortraitLayer25D(
   atlasFrame: { x: number; y: number; w: number; h: number },
   atlasWidth: number,
   atlasHeight: number,
+  options?: {
+    readonly dualZoneMouth?: boolean;
+    readonly eyeApertureLayout?: EyeSocketApertureLayout25D;
+  },
 ): PortraitLayerMesh25D {
   if (spec.id === 'mouth') {
     return synthesizeMouthVowelMorphs25D(
       cleaned.worldRect,
+      atlasFrame,
+      atlasWidth,
+      atlasHeight,
+      spec.zOrder,
+      spec.depthOffset,
+      Boolean(options?.dualZoneMouth),
+    );
+  }
+  if (spec.id === 'eye_catchlight' && options?.eyeApertureLayout) {
+    return synthesizeEyeApertureMesh25D(
+      options.eyeApertureLayout,
       atlasFrame,
       atlasWidth,
       atlasHeight,
@@ -4200,7 +5040,10 @@ export interface PortraitPoseParams25D {
   readonly rollDeg?: number;   // [-18, +18], + = tilt head
   readonly gazeX?: number;     // [-1, +1]
   readonly gazeY?: number;     // [-1, +1]
-  readonly blink?: number;     // [0, 1]
+  readonly blink?: number;     // [0, 1] symmetric blink fallback
+  readonly blinkLeft?: number; // [0, 1] independent viewer-left eye wink
+  readonly blinkRight?: number;// [0, 1] independent viewer-right eye wink
+  readonly smile?: number;     // [0, 1] warm cheek/lip smile lift
   readonly browLift?: number;  // [-1, +1]
   readonly breathPhase?: number; // radians
   readonly vowels?: Partial<Readonly<Record<PortraitVowel25D, number>>>;
@@ -4329,7 +5172,11 @@ export function evaluatePortraitPoseDeform25D(
   const yaw = (Math.max(-35, Math.min(35, pose.yawDeg ?? 0)) * Math.PI) / 180;
   const pitch = (Math.max(-25, Math.min(25, pose.pitchDeg ?? 0)) * Math.PI) / 180;
   const roll = (Math.max(-18, Math.min(18, pose.rollDeg ?? 0)) * Math.PI) / 180;
-  const blink = clamp01(pose.blink ?? 0);
+  const blinkBase = clamp01(pose.blink ?? 0);
+  const blinkL = clamp01(pose.blinkLeft ?? blinkBase);
+  const blinkR = clamp01(pose.blinkRight ?? blinkBase);
+  const blinkAvg = (blinkL + blinkR) * 0.5;
+  const smile = clamp01(pose.smile ?? 0);
   const gazeX = Math.max(-1, Math.min(1, pose.gazeX ?? 0));
   const gazeY = Math.max(-1, Math.min(1, pose.gazeY ?? 0));
   const browLift = Math.max(-1, Math.min(1, pose.browLift ?? 0));
@@ -4356,7 +5203,8 @@ export function evaluatePortraitPoseDeform25D(
 
   // Anti-convergence binocular gaze: slight outward divergence compensation at extreme head yaw prevents cross-eye
   const maxGazeDx = sclRx * 0.34;
-  const maxGazeDy = sclRy * 0.30 * (1 - blink * 0.88);
+  const maxGazeDyL = sclRy * 0.30 * (1 - blinkL * 0.88);
+  const maxGazeDyR = sclRy * 0.30 * (1 - blinkR * 0.88);
   const antiConv = Math.abs(sinY) * sclRx * 0.08;
 
   const results: Float32Array[] = outLayerPositions ?? bundle.layers.map((l) => new Float32Array(l.vertexCount * 2));
@@ -4381,6 +5229,9 @@ export function evaluatePortraitPoseDeform25D(
       const strandId = Math.round(weights[v * 4 + 2]!);
       const strandT = weights[v * 4 + 3]!;
 
+      const eyeMorphs = layer.eyeMorphs;
+      const smileMorph = layer.smileMorph;
+
       // 1. Layer-specific local facial morphs BEFORE 3D skull rotation
       if (morphs) {
         x +=
@@ -4396,21 +5247,43 @@ export function evaluatePortraitPoseDeform25D(
           morphs.E[v * 2 + 1]! * vE +
           morphs.O[v * 2 + 1]! * vO;
       }
+      if (smileMorph && smile > 0) {
+        x += smileMorph[v * 2]! * smile;
+        y += smileMorph[v * 2 + 1]! * smile;
+      }
+      if (eyeMorphs) {
+        x += eyeMorphs.blinkLeft[v * 2]! * blinkL + eyeMorphs.blinkRight[v * 2]! * blinkR;
+        y += eyeMorphs.blinkLeft[v * 2 + 1]! * blinkL + eyeMorphs.blinkRight[v * 2 + 1]! * blinkR;
+        if (eyeMorphs.smile && smile > 0) {
+          x += eyeMorphs.smile[v * 2]! * smile;
+          y += eyeMorphs.smile[v * 2 + 1]! * smile;
+        }
+      }
 
+      const midEyeX = (eyeLx + eyeRx) * 0.5;
       if (layer.role === 'sclera') {
-        const ey = x < 0 ? eyeLy : eyeRy;
-        y = ey + (y - ey) * (1 - blink * 0.88);
+        const isLeft = x < midEyeX;
+        const ey = isLeft ? eyeLy : eyeRy;
+        const bEye = isLeft ? blinkL : blinkR;
+        y = ey + (y - ey) * (1 - bEye * 0.88);
       } else if (layer.role === 'iris-l' || layer.role === 'iris-r' || layer.role === 'catchlight') {
-        const isLeft = layer.role === 'iris-l' || (layer.role === 'catchlight' && x < 0);
-        const cx = isLeft ? eyeLx : eyeRx;
-        const cy = isLeft ? eyeLy : eyeRy;
-        const parallaxMul = layer.role === 'catchlight' ? 1.18 : 1.0;
-        const gx = gazeX * maxGazeDx * parallaxMul + (isLeft ? -antiConv : antiConv);
-        const gy = gazeY * maxGazeDy * parallaxMul;
-        x += gx;
-        y = cy + (y - cy + gy) * (1 - blink * 0.90);
+        // When `eyeMorphs` is present on `eye_catchlight`, `strandT` (`weights[v*4+3]`) is `1.0` on catchlight sparkles
+        // and `0.0` on eye-socket eyelid skin curtain vertices (which stay locked to the skull socket)!
+        const gazeW = eyeMorphs ? strandT : 1.0;
+        if (gazeW > 0.01) {
+          const isLeft = layer.role === 'iris-l' || (layer.role === 'catchlight' && x < midEyeX);
+          const cy = isLeft ? eyeLy : eyeRy;
+          const bEye = isLeft ? blinkL : blinkR;
+          const maxDy = isLeft ? maxGazeDyL : maxGazeDyR;
+          const parallaxMul = layer.role === 'catchlight' ? 1.16 : 1.0;
+          const gx = (gazeX * maxGazeDx * parallaxMul + (isLeft ? -antiConv : antiConv)) * gazeW;
+          const gy = gazeY * maxDy * parallaxMul * gazeW;
+          x += gx;
+          y = cy + (y - cy + gy) * (1 - bEye * 0.90 * gazeW);
+        }
       } else if (layer.role === 'brows') {
-        y += browLift * 0.022 - blink * 0.010;
+        const bEye = x < midEyeX ? blinkL : blinkR;
+        y += browLift * 0.022 - bEye * 0.010;
       }
 
       // Jaw drop coupled to vowel openness
@@ -4431,8 +5304,14 @@ export function evaluatePortraitPoseDeform25D(
         const ly = y - pivY;
         const rNorm = Math.min(1, Math.hypot(lx / 0.38, ly / 0.40));
         // C^1 smooth cosine cranial dome (`dz/dr = 0` at center and outer rim -> zero grazing-horizon foldover up to +-35deg!)
+        // Crown-locked 3D hair depth: at `strandT = 0` (top skull crown), `hair-front` and `hair-back` meet at the shared
+        // cranial crown (`+0.09`), preventing hairline/temple splits during +-20..35deg yaw while preserving full lower-hair parallax!
         const ellipsoidDome = Math.cos(rNorm * Math.PI * 0.5) * 0.095;
-        const lz = ellipsoidDome + layer.depthOffset * 0.32;
+        const effDepthOffset =
+          layer.role === 'hair-back' || layer.role === 'hair-front'
+            ? 0.09 + (layer.depthOffset - 0.09) * smoothstep(0.0, 0.58, strandT)
+            : layer.depthOffset;
+        const lz = ellipsoidDome + effDepthOffset * 0.32;
 
         // Rotate: Yaw (around Y), then Pitch (around X), then Roll (around Z)
         const x1 = lx * cosY + lz * sinY;
@@ -4664,7 +5543,7 @@ export function verifyPortraitBundle25D(
   // Gate 9: 5-Vowel (`A, I, U, E, O`) anatomical mouth morph distinctiveness
   const mouthEntry = byId.get('mouth');
   let vowelOk = false;
-  if (mouthEntry && mouthEntry.mesh.vowelMorphs && mouthEntry.mesh.vertexCount === 21) {
+  if (mouthEntry && mouthEntry.mesh.vowelMorphs && mouthEntry.mesh.vertexCount >= 21) {
     const restB = computeMeshBoundsAndFoldCount(mouthEntry.mesh.restPositions, mouthEntry.mesh.indices);
     const posA = evaluatePortraitPoseDeform25D(bundle, { vowels: { A: 1 } })[mouthEntry.idx]!;
     const posI = evaluatePortraitPoseDeform25D(bundle, { vowels: { I: 1 } })[mouthEntry.idx]!;
@@ -4989,6 +5868,12 @@ export interface SerializedPortraitLayer25D {
   readonly indices: readonly number[];
   readonly deformWeights: readonly number[];
   readonly vowelMorphs?: Readonly<Record<PortraitVowel25D, readonly number[]>>;
+  readonly smileMorph?: readonly number[];
+  readonly eyeMorphs?: {
+    readonly blinkLeft: readonly number[];
+    readonly blinkRight: readonly number[];
+    readonly smile?: readonly number[];
+  };
 }
 
 export interface SerializedPortraitBundleJson25D {
@@ -5042,6 +5927,16 @@ export function serializePortraitBundleJson25D(
             },
           }
         : {}),
+      ...(l.smileMorph ? { smileMorph: Array.from(l.smileMorph, round4) } : {}),
+      ...(l.eyeMorphs
+        ? {
+            eyeMorphs: {
+              blinkLeft: Array.from(l.eyeMorphs.blinkLeft, round4),
+              blinkRight: Array.from(l.eyeMorphs.blinkRight, round4),
+              ...(l.eyeMorphs.smile ? { smile: Array.from(l.eyeMorphs.smile, round4) } : {}),
+            },
+          }
+        : {}),
     })),
   };
 }
@@ -5082,6 +5977,16 @@ export function deserializePortraitBundle25D(
             },
           }
         : {}),
+      ...(l.smileMorph ? { smileMorph: new Float32Array(l.smileMorph) } : {}),
+      ...(l.eyeMorphs
+        ? {
+            eyeMorphs: {
+              blinkLeft: new Float32Array(l.eyeMorphs.blinkLeft),
+              blinkRight: new Float32Array(l.eyeMorphs.blinkRight),
+              ...(l.eyeMorphs.smile ? { smile: new Float32Array(l.eyeMorphs.smile) } : {}),
+            },
+          }
+        : {}),
     })),
   };
 }
@@ -5092,9 +5997,375 @@ export interface PackPortraitBundleOptions25D {
   readonly maxAtlasWidth?: number;
 }
 
+function bleedTransparentTexelsInPlace25D(rgba: Uint8ClampedArray, w: number, h: number, passes = 5): Uint8Array {
+  const n = w * h;
+  const seeded = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (rgba[i * 4 + 3]! >= 20) seeded[i] = 1;
+  }
+  const next = new Uint8Array(seeded);
+  for (let p = 0; p < passes; p++) {
+    next.set(seeded);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const pi = y * w + x;
+        if (seeded[pi]!) continue;
+        let rS = 0;
+        let gS = 0;
+        let bS = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            const ni = ny * w + nx;
+            if (!seeded[ni]!) continue;
+            const n4 = ni * 4;
+            rS += rgba[n4]!;
+            gS += rgba[n4 + 1]!;
+            bS += rgba[n4 + 2]!;
+            cnt++;
+          }
+        }
+        if (cnt > 0) {
+          const d4 = pi * 4;
+          const br = Math.round(rS / cnt);
+          const bg = Math.round(gS / cnt);
+          const bb = Math.round(bS / cnt);
+          const bump = br + bg + bb === 0 ? 1 : 0;
+          rgba[d4] = br + bump;
+          rgba[d4 + 1] = bg + bump;
+          rgba[d4 + 2] = bb + bump;
+          next[pi] = 1;
+        }
+      }
+    }
+    seeded.set(next);
+  }
+  const mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) mask[i] = rgba[i * 4 + 3]! > 6 ? 1 : 0;
+  return mask;
+}
+
+function sampleCleanedLayerAtWorld25D(
+  layer: CleanedPortraitLayer25D,
+  wx: number,
+  wy: number,
+  fallbackRgb: Rgb,
+): Rgb {
+  const [x0, y0, x1, y1] = layer.worldRect;
+  const spanX = Math.max(1e-5, x1 - x0);
+  const spanY = Math.max(1e-5, y1 - y0);
+  const u = clamp01((wx - x0) / spanX) * (layer.cropWidth - 1);
+  const v = clamp01((y1 - wy) / spanY) * (layer.cropHeight - 1);
+  const px = Math.round(u);
+  const py = Math.round(v);
+  const i4 = (py * layer.cropWidth + px) * 4;
+  if (layer.cropRgba[i4 + 3]! >= 160) {
+    return [layer.cropRgba[i4]!, layer.cropRgba[i4 + 1]!, layer.cropRgba[i4 + 2]!];
+  }
+  return fallbackRgb;
+}
+
+function sampleMedianLayerRgb25D(
+  layer: CleanedPortraitLayer25D,
+  darkestQuantile?: number,
+): Rgb | null {
+  const pixels: Array<{ lum: number; rgb: Rgb }> = [];
+  const step = Math.max(1, Math.floor(Math.sqrt((layer.cropWidth * layer.cropHeight) / 400)));
+  for (let y = 0; y < layer.cropHeight; y += step) {
+    for (let x = 0; x < layer.cropWidth; x += step) {
+      const i4 = (y * layer.cropWidth + x) * 4;
+      if (layer.cropRgba[i4 + 3]! >= 185) {
+        const r = layer.cropRgba[i4]!;
+        const g = layer.cropRgba[i4 + 1]!;
+        const b = layer.cropRgba[i4 + 2]!;
+        pixels.push({ lum: 0.299 * r + 0.587 * g + 0.114 * b, rgb: [r, g, b] });
+      }
+    }
+  }
+  if (pixels.length < 4) return null;
+  pixels.sort((a, b) => a.lum - b.lum);
+  const q = darkestQuantile ?? 0.5;
+  return pixels[Math.min(pixels.length - 1, Math.max(0, Math.floor(pixels.length * q)))]!.rgb;
+}
+
+function buildAnatomicalMouthCleanedLayer25D(
+  mouthOrig: CleanedPortraitLayer25D,
+  faceCleaned: CleanedPortraitLayer25D,
+  skinBase: Rgb,
+  lineDark: Rgb,
+): CleanedPortraitLayer25D {
+  const [m0x, m0y, m1x, m1y] = mouthOrig.worldRect;
+  const mCx = (m0x + m1x) * 0.5;
+  const mCy = (m0y + m1y) * 0.5;
+  const halfW = Math.max((m1x - m0x) * 0.56, 0.048);
+  const halfH = Math.max((m1y - m0y) * 0.56, halfW * 0.52, 0.026);
+  const worldRect: readonly [number, number, number, number] = [mCx - halfW, mCy - halfH, mCx + halfW, mCy + halfH];
+
+  // Warm espresso-rose lip line (immune to any residual green/purple chroma tint!)
+  const warmLine: Rgb = mixRgb(lineDark, [92, 42, 46], 0.55);
+  const lipBlush: Rgb = mixRgb(skinBase, [226, 118, 128], 0.34);
+
+  const W = 192;
+  const H = 192;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+
+  // Zone A (`y = 4..86`, UV `v = 0.02..0.45`): Watercolor Oral Cavity (tapered upper teeth + dark roof shadow + rosy tongue + anime rim line)
+  for (let y = 4; y <= 86; y++) {
+    const ty = (y - 4) / 82; // 0 = upper teeth roof, 1 = lower tongue tip
+    for (let x = 8; x < W - 8; x++) {
+      const tx = (x - 8) / (W - 16); // 0..1
+      const dx = (tx - 0.5) * 2;
+      const dy = (ty - 0.5) * 2;
+      const rEll = Math.hypot(dx / 0.92, dy / 0.92);
+      if (rEll > 1.0) continue;
+      const alpha = clamp01((1.0 - rEll) / 0.09);
+      let rgb: Rgb = [86, 36, 46]; // rich warm dark-berry oral roof shadow
+      // Rounded dome upper teeth arch that tapers strictly to 0 before |dx| >= 0.54 (never pokes out at mouth corners!)
+      const toothMaxTy = 0.27 * Math.max(0, 1 - (dx / 0.54) * (dx / 0.54));
+      if (ty < toothMaxTy) {
+        const toothBevel = smoothstep(toothMaxTy * 0.55, toothMaxTy, ty);
+        rgb = mixRgb([251, 247, 243], [216, 200, 198], toothBevel);
+      } else if (ty > 0.36) {
+        // Soft watercolor coral-rose tongue
+        const tongueDist = Math.hypot(dx / 0.74, (ty - 0.76) / 0.44);
+        if (tongueDist < 1.0) {
+          const tongueShade = smoothstep(0.75, 0.36, ty) * 0.45;
+          const tongueHi = Math.exp(-((dx * dx) / 0.12 + ((ty - 0.70) ** 2) / 0.04)) * 0.28;
+          rgb = mixRgb([220, 112, 118], [156, 64, 74], tongueShade);
+          rgb = mixRgb(rgb, [242, 146, 148], tongueHi);
+        }
+      }
+      // Crisp hand-drawn anime inner lip contour around the oral cavity perimeter
+      if (rEll > 0.80) {
+        const rimMix = smoothstep(0.80, 0.91, rEll);
+        rgb = mixRgb(rgb, warmLine, rimMix * 0.90);
+      }
+      const i4 = (y * W + x) * 4;
+      rgba[i4] = rgb[0];
+      rgba[i4 + 1] = rgb[1];
+      rgba[i4 + 2] = rgb[2];
+      rgba[i4 + 3] = Math.round(alpha * 255);
+    }
+  }
+
+  // Zone B (`y = 98..188`, UV `v = 0.51..0.98`, seam at `y = 144`, `v = 0.75`): Parting Upper & Lower Lip Skin Flaps!
+  const seamY = 144;
+  for (let y = 98; y <= 188; y++) {
+    const vFlap = (y - 98) / 90; // 0 = top philtrum, 0.51 = seam, 1 = lower chin
+    const wy = worldRect[3] - vFlap * (worldRect[3] - worldRect[1]);
+    for (let x = 2; x < W - 2; x++) {
+      const uFlap = x / (W - 1);
+      const wx = worldRect[0] + uFlap * (worldRect[2] - worldRect[0]);
+      const dx = (uFlap - 0.5) * 2;
+      const dy = ((y - seamY) / 45);
+      const rEll = Math.hypot(dx / 0.95, dy / 0.95);
+      if (rEll >= 1.0) continue;
+      // Solid `alpha = 255` across `rEll <= 0.55` (covers tucked oral cavity 100%) with wide silky outer cheek feather!
+      const alpha = 1 - smoothstep(0.55, 0.96, rEll);
+      if (alpha <= 0.005) continue;
+
+      let rgb = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+
+      // Delicate narrow anime smile lip line along `y = seamY` (`lipSpan = 0.58` with subtle center charm highlight)
+      const lipSpan = 0.58;
+      const inLipX = clamp01((lipSpan - Math.abs(dx)) / 0.13);
+      if (inLipX > 0) {
+        const dLine = Math.abs(y - seamY);
+        const blushW = Math.exp(-(dLine * dLine) / 22) * inLipX * 0.36;
+        rgb = mixRgb(rgb, lipBlush, blushW);
+
+        // Crisp anime closed-lip stroke (`halfThickness = 1.45px`, tapered at corners + subtle center softness)
+        const centerSoft = 1 - 0.22 * Math.exp(-(dx * dx) / 0.012);
+        const halfThick = (0.72 + 0.82 * (1 - Math.abs(dx / lipSpan) * 0.55)) * inLipX;
+        if (dLine < halfThick + 0.85) {
+          const strokeMix = (1 - smoothstep(Math.max(0, halfThick - 0.45), halfThick + 0.8, dLine)) * inLipX * centerSoft;
+          rgb = mixRgb(rgb, warmLine, strokeMix * 0.92);
+        }
+        // Subtle anime lower-lip center shadow accent (`6.5px` below seam)
+        const dUnder = Math.hypot(dx / 0.18, (y - (seamY + 7.0)) / 2.0);
+        if (dUnder < 1.0) {
+          rgb = mixRgb(rgb, mixRgb(skinBase, warmLine, 0.30), (1 - dUnder) * 0.36);
+        }
+      }
+
+      const i4 = (y * W + x) * 4;
+      rgba[i4] = rgb[0];
+      rgba[i4 + 1] = rgb[1];
+      rgba[i4 + 2] = rgb[2];
+      rgba[i4 + 3] = Math.round(alpha * 255);
+    }
+  }
+
+  const alphaMask = bleedTransparentTexelsInPlace25D(rgba, W, H, 5);
+  return {
+    id: 'mouth',
+    cropWidth: W,
+    cropHeight: H,
+    cropRgba: rgba,
+    alphaMask,
+    worldRect,
+  };
+}
+
+function buildAnatomicalEyeApertureCleanedLayer25D(
+  layout: EyeSocketApertureLayout25D,
+  faceCleaned: CleanedPortraitLayer25D,
+  skinBase: Rgb,
+  lashDark: Rgb,
+): CleanedPortraitLayer25D {
+  const W = 256;
+  const H = 192;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  const lashRgb: Rgb = mixRgb(lashDark, [32, 22, 28], 0.55);
+  const creaseRgb: Rgb = mixRgb(skinBase, lashRgb, 0.42);
+  const lidShadowRgb: Rgb = mixRgb(skinBase, [182, 122, 118], 0.22);
+
+  // 1. Top Sparkle Band (`y = 4..43`, `vLoc = 0.02..0.225`): Crisp Dual Anime Specular Catchlights
+  for (let ei = 0; ei < 2; ei++) {
+    const u0 = ei === 0 ? 0.04 : 0.54;
+    const u1 = ei === 0 ? 0.46 : 0.96;
+    const x0 = Math.floor(u0 * W);
+    const x1 = Math.ceil(u1 * W);
+    for (let y = 4; y <= 43; y++) {
+      const ny = ((y - 23.5) / 19.5); // -1..+1
+      for (let x = x0; x <= x1; x++) {
+        const nx = ((x - (x0 + x1) * 0.5) / ((x1 - x0) * 0.5));
+        // Primary upper-left gleaming catchlight + secondary lower-right accent pearl
+        const d1 = Math.hypot((nx + 0.28) / 0.24, (ny + 0.26) / 0.25);
+        const d2 = Math.hypot((nx - 0.28) / 0.13, (ny - 0.26) / 0.13);
+        const d = Math.min(d1, d2);
+        if (d >= 1.0) continue;
+        const a = 1 - smoothstep(0.68, 1.0, d);
+        const i4 = (y * W + x) * 4;
+        rgba[i4] = 255;
+        rgba[i4 + 1] = 255;
+        rgba[i4 + 2] = 255;
+        rgba[i4 + 3] = Math.round(a * 250);
+      }
+    }
+  }
+
+  const { leftEyeCenter, rightEyeCenter, apRx, apRy, curtainRx, curtainRy } = layout;
+  const eyes: Array<{ cx: number; cy: number; tileU0: number; tileU1: number }> = [
+    { cx: leftEyeCenter[0], cy: leftEyeCenter[1], tileU0: 0.02, tileU1: 0.48 },
+    { cx: rightEyeCenter[0], cy: rightEyeCenter[1], tileU0: 0.52, tileU1: 0.98 },
+  ];
+
+  for (const e of eyes) {
+    const px0 = Math.max(1, Math.floor(e.tileU0 * W));
+    const px1 = Math.min(W - 2, Math.ceil(e.tileU1 * W));
+
+    // 2. Upper Eyelid Skin Curtain + Double-Eyelid Crease + Curved Dark Upper Eyelash (`y = 52..112`, `vLoc = 0.27..0.583`)
+    const upY0 = 52;
+    const upY1 = 112;
+    for (let x = px0; x <= px1; x++) {
+      const tx = (x - px0) / Math.max(1, px1 - px0);
+      const signedX = (tx - 0.5) * 2;
+      const arch = Math.cos(signedX * Math.PI * 0.5);
+      const softArch = Math.pow(Math.max(0, arch), 0.76);
+      const wx = e.cx + signedX * curtainRx;
+      const inAp = clamp01((1 - Math.abs(signedX) * (curtainRx / Math.max(1e-4, apRx))) * 1.15);
+      const openBow = Math.pow(inAp, 0.75) * softArch;
+      const yTopW = e.cy + curtainRy;
+      const yBotW = e.cy + apRy * (0.02 + 0.98 * openBow);
+      const sideFade = smoothstep(0.0, 0.22, Math.min(tx, 1 - tx));
+
+      for (let y = upY0; y <= upY1; y++) {
+        const tV = (y - upY0) / (upY1 - upY0); // 0 = top brow anchor, 1 = upper eyelash edge
+        const wy = yTopW - tV * (yTopW - yBotW);
+        const topFade = smoothstep(0.0, 0.30, tV);
+        let alpha = sideFade * topFade;
+        if (alpha <= 0.005) continue;
+
+        let rgb = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+        // Soft warm eyelid fold shading right above the lash line
+        rgb = mixRgb(rgb, lidShadowRgb, smoothstep(0.50, 0.92, tV) * openBow * 0.55);
+
+        // Delicate anime double-eyelid crease (`tV ~ 0.60`)
+        const dCrease = Math.abs(tV - 0.60);
+        if (dCrease < 0.045 && inAp > 0.22) {
+          const cMix = (1 - dCrease / 0.045) * smoothstep(0.22, 0.45, inAp) * 0.45;
+          rgb = mixRgb(rgb, creaseRgb, cMix);
+        }
+
+        // Crisp dark curved upper eyelash arch along the leading edge (`tV = 0.84..1.0`)
+        const lashStart = 0.83 - openBow * 0.05;
+        if (tV >= lashStart && inAp > 0.06) {
+          const lashMix = smoothstep(lashStart, lashStart + 0.05, tV) * smoothstep(0.06, 0.22, inAp);
+          rgb = mixRgb(rgb, lashRgb, lashMix * 0.95);
+          alpha = Math.max(alpha, lashMix * sideFade);
+        }
+
+        const i4 = (y * W + x) * 4;
+        rgba[i4] = rgb[0];
+        rgba[i4 + 1] = rgb[1];
+        rgba[i4 + 2] = rgb[2];
+        rgba[i4 + 3] = Math.round(clamp01(alpha) * 255);
+      }
+    }
+
+    // 3. Lower Cheek Aperture Guard (`y = 124..187`, `vLoc = 0.646..0.974`) — clips 100% of iris gaze overflow!
+    const lowY0 = 124;
+    const lowY1 = 187;
+    for (let x = px0; x <= px1; x++) {
+      const tx = (x - px0) / Math.max(1, px1 - px0);
+      const signedX = (tx - 0.5) * 2;
+      const arch = Math.cos(signedX * Math.PI * 0.5);
+      const softArch = Math.pow(Math.max(0, arch), 0.82);
+      const wx = e.cx + signedX * curtainRx;
+      const inAp = clamp01((1 - Math.abs(signedX) * (curtainRx / Math.max(1e-4, apRx))) * 1.15);
+      const openBow = Math.pow(inAp, 0.78) * softArch;
+      const yTopW = e.cy - apRy * (0.04 + 0.94 * openBow);
+      const yBotW = e.cy - curtainRy;
+      const sideFade = smoothstep(0.0, 0.22, Math.min(tx, 1 - tx));
+
+      for (let y = lowY0; y <= lowY1; y++) {
+        const tV = (y - lowY0) / (lowY1 - lowY0); // 0 = lower lid rim, 1 = cheek base
+        const wy = yTopW - tV * (yTopW - yBotW);
+        const botFade = 1 - smoothstep(0.64, 1.0, tV);
+        const alpha = sideFade * botFade;
+        if (alpha <= 0.005) continue;
+
+        let rgb = sampleCleanedLayerAtWorld25D(faceCleaned, wx, wy, skinBase);
+        // Subtle lower-eyelid rim line (`tV < 0.10`)
+        if (tV < 0.10 && inAp > 0.25) {
+          const rimMix = (1 - tV / 0.10) * smoothstep(0.25, 0.50, inAp) * 0.34;
+          rgb = mixRgb(rgb, creaseRgb, rimMix);
+        }
+
+        const i4 = (y * W + x) * 4;
+        rgba[i4] = rgb[0];
+        rgba[i4 + 1] = rgb[1];
+        rgba[i4 + 2] = rgb[2];
+        rgba[i4 + 3] = Math.round(clamp01(alpha) * 255);
+      }
+    }
+  }
+
+  const alphaMask = bleedTransparentTexelsInPlace25D(rgba, W, H, 5);
+  return {
+    id: 'eye_catchlight',
+    cropWidth: W,
+    cropHeight: H,
+    cropRgba: rgba,
+    alphaMask,
+    worldRect: [
+      leftEyeCenter[0] - curtainRx,
+      Math.min(leftEyeCenter[1], rightEyeCenter[1]) - curtainRy,
+      rightEyeCenter[0] + curtainRx,
+      Math.max(leftEyeCenter[1], rightEyeCenter[1]) + curtainRy,
+    ],
+  };
+}
+
 /**
- * Cleans all 17 RGBA layers, packs them into a single edge-extruded sprite atlas, generates
- * contour-adaptive Delaunay meshes & 21-vertex 5-vowel mouth morphs, and extracts anatomical pivots.
+ * Cleans all 17 RGBA layers, synthesizes Studio Painter's-Aperture Eyelid Curtains & 2-Submesh
+ * Watercolor 5-Vowel Mouth Flaps harmonized to `face_base`, packs them into a single edge-extruded
+ * sprite atlas, and extracts anatomical pivots & deformation meshes.
  */
 export function packPortraitBundle25D(
   rawLayers: readonly RawPortraitLayerRgba25D[],
@@ -5108,6 +6379,75 @@ export function packPortraitBundle25D(
     if (!raw) throw new Error(`packPortraitBundle25D: missing required semantic layer '${spec.id}'`);
     return cleanPortraitLayerAlpha25D(raw);
   });
+
+  const cleanedById = new Map<PortraitLayerId25D, CleanedPortraitLayer25D>();
+  for (const c of cleanedList) cleanedById.set(c.id, c);
+
+  const faceCleaned = cleanedById.get('face_base')!;
+  const irLRect = cleanedById.get('iris_left')!.worldRect;
+  const irRRect = cleanedById.get('iris_right')!.worldRect;
+  const sclRect = cleanedById.get('eye_sclera')!.worldRect;
+  const leftEyeCenter: readonly [number, number] = [(irLRect[0] + irLRect[2]) * 0.5, (irLRect[1] + irLRect[3]) * 0.5];
+  const rightEyeCenter: readonly [number, number] = [(irRRect[0] + irRRect[2]) * 0.5, (irRRect[1] + irRRect[3]) * 0.5];
+  const singleEyeWidth = Math.max(0.08, (sclRect[2] - sclRect[0]) * 0.34);
+  const scleraRadii: readonly [number, number] = [singleEyeWidth * 0.5, Math.max(0.04, (sclRect[3] - sclRect[1]) * 0.5)];
+
+  // Upgrade `mouth` and `eye_catchlight` to Studio Dual-Zone Anatomical Sprites when face & features are visible
+  const skinMedian = sampleMedianLayerRgb25D(faceCleaned, 0.52);
+  const darkStroke =
+    sampleMedianLayerRgb25D(cleanedById.get('eyebrows')!, 0.15) ??
+    sampleMedianLayerRgb25D(cleanedById.get('eye_sclera')!, 0.10) ??
+    ([48, 32, 36] as Rgb);
+
+  let dualZoneMouth = false;
+  let eyeApertureLayout: EyeSocketApertureLayout25D | undefined;
+
+  if (skinMedian) {
+    const mouthRaw = byId.get('mouth')!;
+    const mouthVisible = mouthRaw.rgba.some((v, idx) => idx % 4 === 3 && v > 20);
+    if (mouthVisible) {
+      const upgradedMouth = buildAnatomicalMouthCleanedLayer25D(
+        cleanedById.get('mouth')!,
+        faceCleaned,
+        skinMedian,
+        darkStroke,
+      );
+      cleanedById.set('mouth', upgradedMouth);
+      const mIdx = cleanedList.findIndex((c) => c.id === 'mouth');
+      if (mIdx >= 0) cleanedList[mIdx] = upgradedMouth;
+      dualZoneMouth = true;
+    }
+
+    const eyeSpanX = Math.max(0.12, Math.abs(rightEyeCenter[0] - leftEyeCenter[0]));
+    const irHalfW = Math.max((irLRect[2] - irLRect[0]) * 0.5, (irRRect[2] - irRRect[0]) * 0.5, 0.025);
+    const irHalfH = Math.max((irLRect[3] - irLRect[1]) * 0.5, (irRRect[3] - irRRect[1]) * 0.5, 0.025);
+    const apRx = Math.min(eyeSpanX * 0.34, Math.max(irHalfW * 1.24, scleraRadii[0] * 0.92));
+    const apRy = Math.max(irHalfH * 1.04, scleraRadii[1] * 0.88);
+    const curtainRx = Math.min(eyeSpanX * 0.47, apRx * 1.48);
+    const curtainRy = apRy * 1.68;
+
+    const sclRaw = byId.get('eye_sclera')!;
+    const eyesVisible = sclRaw.rgba.some((v, idx) => idx % 4 === 3 && v > 20);
+    if (eyesVisible && rightEyeCenter[0] > leftEyeCenter[0] + 0.06) {
+      eyeApertureLayout = {
+        leftEyeCenter,
+        rightEyeCenter,
+        apRx,
+        apRy,
+        curtainRx,
+        curtainRy,
+      };
+      const upgradedEye = buildAnatomicalEyeApertureCleanedLayer25D(
+        eyeApertureLayout,
+        faceCleaned,
+        skinMedian,
+        darkStroke,
+      );
+      cleanedById.set('eye_catchlight', upgradedEye);
+      const eIdx = cleanedList.findIndex((c) => c.id === 'eye_catchlight');
+      if (eIdx >= 0) cleanedList[eIdx] = upgradedEye;
+    }
+  }
 
   const packedAtlas = packSpriteAtlas(
     cleanedList.map((c) => ({
@@ -5124,27 +6464,19 @@ export function packPortraitBundle25D(
     },
   );
 
-  const cleanedById = new Map<PortraitLayerId25D, CleanedPortraitLayer25D>();
-  for (const c of cleanedList) cleanedById.set(c.id, c);
-
-  const faceRect = cleanedById.get('face_base')!.worldRect;
+  const faceRect = faceCleaned.worldRect;
   const headPivot: readonly [number, number] = [
     (faceRect[0] + faceRect[2]) * 0.5,
     faceRect[1] + (faceRect[3] - faceRect[1]) * 0.28,
   ];
 
-  const irLRect = cleanedById.get('iris_left')!.worldRect;
-  const irRRect = cleanedById.get('iris_right')!.worldRect;
-  const sclRect = cleanedById.get('eye_sclera')!.worldRect;
-  const leftEyeCenter: readonly [number, number] = [(irLRect[0] + irLRect[2]) * 0.5, (irLRect[1] + irLRect[3]) * 0.5];
-  const rightEyeCenter: readonly [number, number] = [(irRRect[0] + irRRect[2]) * 0.5, (irRRect[1] + irRRect[3]) * 0.5];
-  const singleEyeWidth = Math.max(0.08, (sclRect[2] - sclRect[0]) * 0.34);
-  const scleraRadii: readonly [number, number] = [singleEyeWidth * 0.5, Math.max(0.04, (sclRect[3] - sclRect[1]) * 0.5)];
-
   const meshes = PORTRAIT_LAYERS_25D.map((spec) => {
     const cleaned = cleanedById.get(spec.id)!;
     const frame = packedAtlas.frames[spec.id]!;
-    return triangulatePortraitLayer25D(cleaned, spec, frame, packedAtlas.width, packedAtlas.height);
+    return triangulatePortraitLayer25D(cleaned, spec, frame, packedAtlas.width, packedAtlas.height, {
+      dualZoneMouth,
+      eyeApertureLayout,
+    });
   });
 
   return {
