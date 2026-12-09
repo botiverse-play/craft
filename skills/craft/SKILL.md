@@ -98,11 +98,12 @@ npx @holtjs/craft rig-25d \
   --out-dir ./assets/hero25d \
   --json
 
-# 2. Zero-API instant local fine-tuning (< 0.5s, 0 network calls; idempotent: dx > 0 = right, dy > 0 = up, supports all 19 layer IDs incl. ears & nose):
+# 2. Zero-API instant local fine-tuning (< 0.5s, 0 network calls; idempotent per-layer `--tweak` + 12-knob deformer `--tune`):
 npx @holtjs/craft rig-25d \
   --out-dir ./assets/hero25d \
   --repack \
-  --tweak "collar_ribbon:dy=0.03,scale=1.12;ears:dx=-0.008;cloak_back:visible=false"
+  --tweak "collar_ribbon:dy=0.03,scale=1.12;ears:dx=-0.008;cloak_back:visible=false" \
+  --tune "jawDrop=0.7,depthParallax=1.15,turnScale=0.95,mouthOpenScale=1.05,hairSway=1.2"
 
 # 3. Zero-API local alpha-floor re-assembly from cached raw/interactions-*.png (< 1s, 0 network calls, 0.0px registration drift):
 npx @holtjs/craft rig-25d \

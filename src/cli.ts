@@ -34,6 +34,7 @@ import {
   encodeJpegRgba25D,
   normalizeReferencePortrait25D,
   packPortraitBundle25D,
+  parsePortraitDeformTune25D,
   parsePortraitLayerTweaks25D,
   renderPortraitQaSheet25D,
   runPortraitAutoRigPipeline25D,
@@ -42,6 +43,7 @@ import {
   type ChromaKeyOptions25D,
   type NativeAuxiliarySpriteRgba25D,
   type PortraitApiMode25D,
+  type PortraitDeformTune25D,
   type PortraitLayerId25D,
   type PortraitLayerTweakSpec25D,
   type PortraitLayoutFile25D,
@@ -57,7 +59,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.12.0';
+export const CRAFT_CLI_VERSION = '0.12.1';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -188,6 +190,7 @@ Options:
   --repack                    Zero-API local rebuild from <out-dir>/layers/*.png + rig-layout.json (or cached raw/* layers when --rekey is set)
   --rekey                     With --repack: re-assemble from cached <out-dir>/raw/* locally (0 API calls, 0 registration shift)
   --tweak <expr>              Idempotent per-layer offset/scale/visibility tweaks (dx > 0 = right, dy > 0 = up; supports all 19 layer IDs incl. ears & nose), e.g. "collar_ribbon:dy=0.03,scale=1.15;ears:dx=-0.01;cloak_back:visible=false"
+  --tune <expr>               Idempotent 2.5D deformer fine-tuning multipliers (0..3, default 1.0; persisted in rig-layout.json & portrait25d.json), keys: turnScale, nodScale, rollScale, depthParallax, cheekProfile, jawDrop, mouthOpenScale, mouthWidthScale, eyeGazeScale, browScale, hairSway, bodyFollow (e.g. "jawDrop=0.6,depthParallax=1.15,turnScale=0.95,hairSway=1.2")
   --despill <0..2>            2D-EDT 5px boundary chroma-spill suppression strength for generate-content sheets (default: 1.15)
   --chroma-tolerance <0.4..2> Background chroma-key distance tolerance multiplier for generate-content sheets (default: 1.0)
   --alpha-trim <0..3>         Alpha noise/fringe trim multiplier (default: 0.85)
@@ -866,6 +869,12 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
 
       const tweakFlag = strFlag(flags, 'tweak', '');
       const cliTweaks = tweakFlag ? parsePortraitLayerTweaks25D(tweakFlag) : undefined;
+      const tuneFlag = strFlag(flags, 'tune', '').trim();
+      const cliTune = tuneFlag ? parsePortraitDeformTune25D(tuneFlag) : undefined;
+      const effectiveTune: PortraitDeformTune25D | undefined =
+        existingLayout?.tune || cliTune
+          ? { ...(existingLayout?.tune ?? {}), ...(cliTune ?? {}) }
+          : undefined;
 
       const hasChromaFlags =
         flags.despill !== undefined ||
@@ -1077,6 +1086,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         const bundle = packPortraitBundle25D(tweakedLayers, {
           name,
           preset: presetForMeta,
+          ...(effectiveTune ? { tune: effectiveTune } : {}),
         });
         const verification = verifyPortraitBundle25D(bundle, { referenceImage });
         const atlasPng = encodePngRgba(bundle.atlasWidth, bundle.atlasHeight, bundle.atlasRgba);
@@ -1115,6 +1125,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           name,
           preset: presetForMeta,
           ...(existingLayout?.apiMode ? { apiMode: existingLayout.apiMode } : {}),
+          ...(effectiveTune && Object.keys(effectiveTune).length > 0 ? { tune: effectiveTune } : {}),
           ...(existingLayout?.interactionsHeadBox ? { interactionsHeadBox: existingLayout.interactionsHeadBox } : {}),
           ...(existingLayout?.interactionsCanvasSize ? { interactionsCanvasSize: existingLayout.interactionsCanvasSize } : {}),
           ...(Object.keys(auxToSave).length > 0 ? { auxiliaryLayers: auxToSave } : {}),
@@ -1303,6 +1314,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         chromaKeyHex: chromaKeyHexFlag,
         headCropBoxNorm,
         layerTweaks: cliTweaks,
+        ...(effectiveTune ? { tune: effectiveTune } : {}),
         resolutionPx,
         referenceImage,
         decomposer,
@@ -1350,6 +1362,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         name,
         preset: presetForMeta,
         ...(decomposer ? { apiMode: effectiveApiMode } : {}),
+        ...(effectiveTune && Object.keys(effectiveTune).length > 0 ? { tune: effectiveTune } : {}),
         ...(recordedHeadBox ? { interactionsHeadBox: recordedHeadBox } : {}),
         ...(recordedCanvasSize ? { interactionsCanvasSize: recordedCanvasSize } : {}),
         ...(Object.keys(auxSaved).length > 0 ? { auxiliaryLayers: auxSaved } : {}),

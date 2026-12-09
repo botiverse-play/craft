@@ -33,7 +33,7 @@ function toB64(bytes: Uint8Array): string {
 }
 
 test('v0.10.0 @holtjs/craft/portrait25d: 17-layer dual-scale schema (9 body + 8 head) & PNG round-trip', async () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.0');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
   assert.equal(PORTRAIT_LAYERS_25D.length, 17);
   const bodyLayers = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass');
   const headLayers = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'head-pass');
