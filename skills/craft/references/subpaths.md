@@ -1,6 +1,6 @@
 # `@holtjs/craft` Subpath API Reference
 
-All symbols verified against `src/*.ts` (`@holtjs/craft@0.10.2`, 11 subpaths + `craft` CLI binary, 0 forced runtime dependencies).
+All symbols verified against `src/*.ts` (`@holtjs/craft@0.12.0`, 11 subpaths + `craft` CLI binary, 0 forced runtime dependencies).
 
 ## `@holtjs/craft` (Barrel)
 - Default & named `Craft` namespace + all exports from `./hd3d`, `./three`, `./pixel`, `./rig3d`, `./tilemap`, `./atlas`, `./inspect`, `./ai3d`, `./portrait25d`, and `./cli`.
@@ -9,9 +9,9 @@ All symbols verified against `src/*.ts` (`@holtjs/craft@0.10.2`, 11 subpaths + `
 - Binary: `craft` (`npx @holtjs/craft presets | bake-hd | bake-pixel | ai3d | rig-25d | inspect-glb`)
 - Programmatic API: `CRAFT_CLI_VERSION`, `parseCraftCliArgs(argv)`, `runCraftCli(argv, io)`, `createInMemoryCraftCliIo(initialFiles?)`, `type CraftCliIo`, `type ParsedCraftCliArgs`
 
-## `@holtjs/craft/portrait25d` (Single-Image 17-Layer 2.5D Deformable Portrait Auto-Rig Pipeline)
-- Schema & Presets: `PORTRAIT_LAYERS_25D`, `PORTRAIT_PRESETS_25D`, `PORTRAIT_VOWELS_25D`, `buildDualScaleDecompositionPrompts25D`, `selectOptimalChromaKey25D`, `detectHeadCropBoxNorm25D`
-- Multimodal Decomposer, Image Codecs, Registration & Tweaks: `createMultimodalPortraitDecomposer25D`, `decodeImageRgbaAsync25D`, `decodeJpegRgba25D`, `encodeJpegRgba25D`, `decodePngRgbaAsync25D`, `extractChromaKeyAlpha25D`, `normalizeReferencePortrait25D`, `registerExtractedLayersToReference25D`, `decomposeCompositeSheetsToLayers25D`, `parsePortraitLayerTweaks25D`, `applyPortraitLayoutTweaks25D`, `createProceduralPortraitLayers25D`, `runPortraitAutoRigPipeline25D`
+## `@holtjs/craft/portrait25d` (Single-Image 17..19-Layer Native-Alpha 2.5D Deformable Portrait Auto-Rig Pipeline)
+- Schema & Presets: `PORTRAIT_LAYERS_25D`, `PORTRAIT_EXTENDED_LAYERS_25D`, `PORTRAIT_PRESETS_25D`, `PORTRAIT_VOWELS_25D`, `GEMINI_INTERACTIONS_API_REVISION_25D`, `NATIVE_ALPHA_NOISE_FLOOR_25D`, `INTERACTIONS_ASPECT_RATIOS_25D`, `buildInteractionsDecompositionPrompts25D`, `buildDualScaleDecompositionPrompts25D`, `selectOptimalChromaKey25D`, `detectHeadCropBoxNorm25D`
+- Multimodal Decomposer, Native Interactions Assembler, Image Codecs & Tweaks: `createMultimodalPortraitDecomposer25D`, `chooseInteractionsFrame25D`, `frameImageOnWhitePage25D`, `cropReturnedLayerFromPage25D`, `zeroTransparentNoiseAlpha25D`, `computeReferenceSquareFrameNorm25D`, `detectInteractionsHeadBoxPixels25D`, `ensureNativeNeckSeamOverlap25D`, `assembleInteractionsLayers25D`, `decodeImageRgbaAsync25D`, `decodeJpegRgba25D`, `encodeJpegRgba25D`, `decodePngRgbaAsync25D`, `extractChromaKeyAlpha25D`, `normalizeReferencePortrait25D`, `registerExtractedLayersToReference25D`, `decomposeCompositeSheetsToLayers25D`, `parsePortraitLayerTweaks25D`, `applyPortraitLayoutTweaks25D`, `createProceduralPortraitLayers25D`, `runPortraitAutoRigPipeline25D`
 - CV, Meshing & Packing: `compute2dEdtSq25D`, `cleanPortraitLayerAlpha25D`, `bowyerWatsonDelaunay25D`, `triangulatePortraitLayer25D`, `synthesizeMouthVowelMorphs25D`, `packPortraitBundle25D`, `serializePortraitBundleJson25D`, `deserializePortraitBundle25D`
 - Real-Time Deformer, Hair Inertia, Visemes & 13-Gate QA: `createPortraitRigState25D`, `resetPortraitRigState25D`, `stepPortraitPhysics25D`, `evaluateVisemeWeights25D`, `evaluatePortraitPoseDeform25D`, `verifyPortraitBundle25D`, `renderPortraitPoseRgba25D`, `renderPortraitQaSheet25D`
 

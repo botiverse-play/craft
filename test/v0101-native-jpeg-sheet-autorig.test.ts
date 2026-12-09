@@ -332,7 +332,7 @@ function buildCompositeChromaSheet(
 }
 
 test('v0.10.1 @holtjs/craft/portrait25d: pure-TS JPEG decoder (4:2:0 & 4:4:4) + chroma-key despill', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.11.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.0');
   const w = 64;
   const h = 48;
   const src = new Uint8ClampedArray(w * h * 4);
@@ -446,7 +446,7 @@ test('v0.10.1 craft rig-25d CLI: end-to-end native gemini-nano-banana-3 single-i
       '/secrets/token.txt': new TextEncoder().encode('test-native-token\n'),
     });
     const code = await runCraftCli(
-      ['rig-25d', '--in', '/in/ranger.jpg', '--api-key-file', '/secrets/token.txt', '--out-dir', '/out/ranger25d', '--json'],
+      ['rig-25d', '--in', '/in/ranger.jpg', '--api-mode', 'generate-content', '--api-key-file', '/secrets/token.txt', '--out-dir', '/out/ranger25d', '--json'],
       mem.io,
     );
     assert.equal(code, 0, mem.stderrLines.join(''));
