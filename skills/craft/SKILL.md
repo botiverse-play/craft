@@ -1,6 +1,6 @@
 ---
 name: craft
-description: Bake smooth 2:1 isometric 3D sprites (@holtjs/craft/three & @holtjs/craft/hd3d), crisp pixel-art (@holtjs/craft/rig3d), Dual-Grid & Blob47 autotiles, rigged stylized 3D .glb characters (@holtjs/craft/ai3d), and visual QA contact sheets via the zero-dependency `craft` CLI (`npx @holtjs/craft`) or TypeScript API.
+description: Bake smooth 2:1 isometric 3D sprites (@holtjs/craft/three & @holtjs/craft/hd3d), crisp pixel-art (@holtjs/craft/rig3d), Dual-Grid & Blob47 autotiles, rigged stylized 3D .glb characters (@holtjs/craft/ai3d), 17-layer 2.5D deformable talking portraits (@holtjs/craft/portrait25d), and visual QA contact sheets via the zero-dependency `craft` CLI (`npx @holtjs/craft`) or TypeScript API.
 ---
 
 # Smooth 2:1 Isometric Three.js, CPU HD 3D & Pixel Asset Baking with `@holtjs/craft`
@@ -10,7 +10,7 @@ Use `@holtjs/craft` whenever an AI coding agent or developer needs **frame-coher
 - **Zero-Browser Pure-CPU Smooth HD 3D (`@holtjs/craft/hd3d`)**: 3×3 SSAA anti-aliased analytical raytracer with dark ink outlines, true 3D camera-space normal maps, painted `64×64` Dual-Grid terrain, and `HD_ISO_PRESETS` — runs anywhere in Node with zero GPU/browser.
 - **Crisp Low-Res Pixel Art (`@holtjs/craft/rig3d` + `/tilemap` + `/pixel`)**: `32×32` characters, `26°` oblique props, 9 projected sockets, 4-shade crescent lighting, colored 1px outlines, and textured Dual-Grid / Blob47 tiles.
 
-For the complete exported symbol list across all 10 subpaths, see [references/subpaths.md](references/subpaths.md).
+For the complete exported symbol list across all 11 subpaths, see [references/subpaths.md](references/subpaths.md).
 
 ## 1. Install, `craft` CLI & Subpath Overview
 
@@ -25,13 +25,15 @@ npx @holtjs/craft presets --json
 npx @holtjs/craft bake-hd --preset explorerBody --normals --contact-sheet --out-dir ./assets/explorer
 npx @holtjs/craft bake-pixel --tileset blob47 --base-color "#94a3b8" --out-dir ./assets/walls
 npx @holtjs/craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
+npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
 npx @holtjs/craft inspect-glb ./assets/clover.glb --json
 ```
 
 | Subpath | Responsibility | Zero Forced Deps? |
 |---|---|---|
 | `@holtjs/craft` | Full barrel (`Craft` namespace + all subpaths) | Yes |
-| `@holtjs/craft/cli` | `craft` CLI engine (`runCraftCli`, `parseCraftCliArgs`, `createInMemoryCraftCliIo`) powering `npx @holtjs/craft` | Yes |
+| `@holtjs/craft/cli` | `craft` CLI engine (`runCraftCli`, `parseCraftCliArgs`, `createInMemoryCraftCliIo`) powering `npx @holtjs/craft` (`presets`, `bake-hd`, `bake-pixel`, `ai3d`, `rig-25d`, `inspect-glb`) | Yes |
+| `@holtjs/craft/portrait25d` | Single-image 17-layer (`9` body + `8` 2× head) 2.5D deformable portrait auto-rig pipeline, Delaunay meshing, 21-vertex `A/I/U/E/O` mouth morphs, 3D skull/jaw projection, hair inertia & 12-gate extreme-pose QA verifier (`runPortraitAutoRigPipeline25D`, `verifyPortraitBundle25D`, `renderPortraitQaSheet25D`) | Yes |
 | `@holtjs/craft/ai3d` | Reference photo / prompt -> `'cozy-island-chibi'` & quadruped auto-rigged `.glb` (`prepareReferenceImageFor3D`, `createTripo3DClient`, `runStylizedCharacterPipeline3D`, `normalizeGlbBytes3D`, `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`, `parseChibiCharacterDesignSpec3D`) | Yes |
 | `@holtjs/craft/three` | Three.js `45°/30°` 2:1 isometric mesh/rig/GLB baker, `createThreeKit`, `createThreeCharKit`, tight alpha trim, GPU normal & emissive atlases (`three` optional peer) | Yes |
 | `@holtjs/craft/hd3d` | Pure-CPU `45°/30°` 2:1 isometric 3×3 SSAA HD 3D characters, props, painted Dual-Grid terrain, true 3D normal maps & `HD_ISO_PRESETS` | Yes |

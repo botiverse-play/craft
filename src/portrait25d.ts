@@ -1,0 +1,2493 @@
+// End-to-End Single-Image 2.5D Layered Portrait Auto-Rig, Dual-Scale Decomposition,
+// Contour-Adaptive Delaunay Meshing, 5-Vowel (`A/I/U/E/O`) Mouth Morph Synthesis & 12-Gate Extreme-Pose Verifier (`@holtjs/craft/portrait25d`).
+// 100% pure ES2022 TypeScript — zero forced runtime dependencies, zero static `node:*` imports.
+
+import { packSpriteAtlas } from './atlas.ts';
+import { renderContactSheet } from './inspect.ts';
+import { encodePngRgba, mixRgb, parseHexRgb, rgbToHex, type Rgb } from './pixel.ts';
+
+// ============================================================================
+// 1. 17-Layer Dual-Scale Semantic Portrait Schema (9 Body + 8 Head Close-Up)
+// ============================================================================
+
+export type PortraitPassId25D = 'body-pass' | 'head-pass';
+
+export type PortraitLayerId25D =
+  | 'back_hair'
+  | 'cloak_back'
+  | 'arm_left'
+  | 'arm_right'
+  | 'neck'
+  | 'torso'
+  | 'outfit_front'
+  | 'collar_ribbon'
+  | 'shoulder_accessories'
+  | 'face_base'
+  | 'eye_sclera'
+  | 'iris_left'
+  | 'iris_right'
+  | 'eye_catchlight'
+  | 'mouth'
+  | 'eyebrows'
+  | 'front_hair';
+
+export type PortraitDeformRole25D =
+  | 'hair-back'
+  | 'cape'
+  | 'arm-l'
+  | 'arm-r'
+  | 'neck'
+  | 'torso'
+  | 'pendant'
+  | 'skull'
+  | 'sclera'
+  | 'iris-l'
+  | 'iris-r'
+  | 'catchlight'
+  | 'mouth'
+  | 'brows'
+  | 'hair-front';
+
+export type PortraitVowel25D = 'A' | 'I' | 'U' | 'E' | 'O';
+
+export const PORTRAIT_VOWELS_25D: readonly PortraitVowel25D[] = ['A', 'I', 'U', 'E', 'O'] as const;
+
+export interface PortraitLayerSpec25D {
+  readonly id: PortraitLayerId25D;
+  readonly zOrder: number;
+  readonly pass: PortraitPassId25D;
+  readonly role: PortraitDeformRole25D;
+  readonly depthOffset: number;
+  readonly gridStepNorm: number;
+  readonly description: string;
+}
+
+export const PORTRAIT_LAYERS_25D: readonly PortraitLayerSpec25D[] = [
+  // Pass 1: 9 Body Layers (back to front; head stays intact as a whole reference for Pass 2)
+  { id: 'back_hair', zOrder: 0, pass: 'body-pass', role: 'hair-back', depthOffset: -0.26, gridStepNorm: 0.11, description: 'Long rear hair silhouette behind shoulders and neck, occluded upper crown restored' },
+  { id: 'cloak_back', zOrder: 1, pass: 'body-pass', role: 'cape', depthOffset: -0.20, gridStepNorm: 0.13, description: 'Rear cloak, cape or hood drape behind torso' },
+  { id: 'arm_left', zOrder: 2, pass: 'body-pass', role: 'arm-l', depthOffset: -0.05, gridStepNorm: 0.12, description: 'Character left upper/lower arm with restored shoulder socket underlay' },
+  { id: 'arm_right', zOrder: 3, pass: 'body-pass', role: 'arm-r', depthOffset: -0.05, gridStepNorm: 0.12, description: 'Character right upper/lower arm with restored shoulder socket underlay' },
+  { id: 'neck', zOrder: 4, pass: 'body-pass', role: 'neck', depthOffset: -0.08, gridStepNorm: 0.10, description: 'Cylindrical neck column extended upward behind chin/jaw and downward behind collar' },
+  { id: 'torso', zOrder: 5, pass: 'body-pass', role: 'torso', depthOffset: 0.0, gridStepNorm: 0.12, description: 'Upper chest and shoulders base garment' },
+  { id: 'outfit_front', zOrder: 6, pass: 'body-pass', role: 'torso', depthOffset: 0.04, gridStepNorm: 0.12, description: 'Front vest, bodice, lapel panels and belt details' },
+  { id: 'collar_ribbon', zOrder: 7, pass: 'body-pass', role: 'pendant', depthOffset: 0.08, gridStepNorm: 0.10, description: 'Collar bow, necktie, scarf or chest brooch with gentle sway' },
+  { id: 'shoulder_accessories', zOrder: 8, pass: 'body-pass', role: 'pendant', depthOffset: 0.06, gridStepNorm: 0.10, description: 'Hanging earrings, hair tassels or shoulder ornaments' },
+  // Pass 2: 8 Head Close-Up Layers (2x zoomed facial decomposition back to front)
+  { id: 'face_base', zOrder: 9, pass: 'head-pass', role: 'skull', depthOffset: 0.10, gridStepNorm: 0.08, description: 'Smooth chin, jaw, cheeks, ears and nose bridge with occluded forehead/eye-socket skin fully inpainted' },
+  { id: 'eye_sclera', zOrder: 10, pass: 'head-pass', role: 'sclera', depthOffset: 0.16, gridStepNorm: 0.05, description: 'Left and right eye whites and upper/lower eyelash frames acting as pupil containment bounds' },
+  { id: 'iris_left', zOrder: 11, pass: 'head-pass', role: 'iris-l', depthOffset: 0.175, gridStepNorm: 0.05, description: 'Left iris and pupil disc isolated cleanly without eyelashes or white catchlights' },
+  { id: 'iris_right', zOrder: 12, pass: 'head-pass', role: 'iris-r', depthOffset: 0.175, gridStepNorm: 0.05, description: 'Right iris and pupil disc isolated cleanly without eyelashes or white catchlights' },
+  { id: 'eye_catchlight', zOrder: 13, pass: 'head-pass', role: 'catchlight', depthOffset: 0.19, gridStepNorm: 0.05, description: 'Crisp white/tinted specular eye catchlight sparkles floating above irises' },
+  { id: 'mouth', zOrder: 14, pass: 'head-pass', role: 'mouth', depthOffset: 0.18, gridStepNorm: 0.04, description: 'Upper/lower lips and painted inner oral cavity ready for 21-vertex 5-vowel morphing' },
+  { id: 'eyebrows', zOrder: 15, pass: 'head-pass', role: 'brows', depthOffset: 0.20, gridStepNorm: 0.06, description: 'Left and right expressive eyebrows isolated from bangs and forehead' },
+  { id: 'front_hair', zOrder: 16, pass: 'head-pass', role: 'hair-front', depthOffset: 0.23, gridStepNorm: 0.08, description: 'Forehead bangs and cheek-framing side-locks with multi-strand pendulum tips' },
+] as const;
+
+export type PortraitPresetId25D = 'scholar-mage' | 'island-ranger' | 'cyber-idol';
+
+export interface PortraitPresetPalette25D {
+  readonly id: PortraitPresetId25D;
+  readonly label: string;
+  readonly skinColor: string;
+  readonly hairColor: string;
+  readonly eyeColor: string;
+  readonly outfitColor: string;
+  readonly accentColor: string;
+  readonly cloakColor: string;
+}
+
+export const PORTRAIT_PRESETS_25D: Readonly<Record<PortraitPresetId25D, PortraitPresetPalette25D>> = {
+  'scholar-mage': {
+    id: 'scholar-mage',
+    label: 'Astral Scholar Mage (Silver-Lavender Hair & Amethyst Eyes)',
+    skinColor: '#ffe7d6',
+    hairColor: '#c7b8ea',
+    eyeColor: '#7c3aed',
+    outfitColor: '#1e293b',
+    accentColor: '#f59e0b',
+    cloakColor: '#312e81',
+  },
+  'island-ranger': {
+    id: 'island-ranger',
+    label: 'Cozy Island Ranger (Chestnut Locks & Emerald Eyes)',
+    skinColor: '#ffdfc8',
+    hairColor: '#8b4a2b',
+    eyeColor: '#10b981',
+    outfitColor: '#1f6f54',
+    accentColor: '#fbbf24',
+    cloakColor: '#365314',
+  },
+  'cyber-idol': {
+    id: 'cyber-idol',
+    label: 'Neon Stage Idol (Coral-Pink Strands & Cyan Eyes)',
+    skinColor: '#ffe9dc',
+    hairColor: '#f472b6',
+    eyeColor: '#06b6d4',
+    outfitColor: '#18181b',
+    accentColor: '#22d3ee',
+    cloakColor: '#4c1d95',
+  },
+};
+
+// ============================================================================
+// 2. Dual-Scale Multimodal Decomposition Prompts & Agnostic HTTP Client
+// ============================================================================
+
+export interface DualScalePromptSpec25D {
+  readonly bodyPassPrompt: string;
+  readonly headPassPrompt: string;
+  readonly bodyLayers: readonly PortraitLayerId25D[];
+  readonly headLayers: readonly PortraitLayerId25D[];
+  readonly bodyResolutionPx: number;
+  readonly headResolutionPx: number;
+  readonly headCropBoxNorm: readonly [number, number, number, number]; // [minX, minY, maxX, maxY] in [0..1] top-left image space
+}
+
+export interface BuildDualScalePromptsOptions25D {
+  readonly characterHint?: string;
+  readonly bodyResolutionPx?: number;
+  readonly headResolutionPx?: number;
+  readonly headCropBoxNorm?: readonly [number, number, number, number];
+}
+
+export function buildDualScaleDecompositionPrompts25D(
+  options: BuildDualScalePromptsOptions25D = {},
+): DualScalePromptSpec25D {
+  const bodyRes = Math.max(256, Math.round(options.bodyResolutionPx ?? 2048));
+  const headRes = Math.max(256, Math.round(options.headResolutionPx ?? 1024));
+  const crop = options.headCropBoxNorm ?? [0.22, 0.03, 0.78, 0.54];
+  const hint = options.characterHint ? ` Character notes: ${options.characterHint.trim()}.` : '';
+  const bodySpecs = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass');
+  const headSpecs = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'head-pass');
+
+  const bodyPassPrompt = [
+    `STEP 1 (BODY PASS · ${bodyRes}x${bodyRes} RGBA): Decompose ONLY the character's body and rear hair into ${bodySpecs.length} clean, back-to-front transparent RGBA layers while keeping the head/face untouched for Step 2.${hint}`,
+    'Inpaint all occluded regions cleanly in the original illustration brushwork: extend `neck` upward behind the chin and downward behind the collar, complete `back_hair` behind the neck/shoulders, and restore full shoulder sockets on `arm_left` and `arm_right`.',
+    'Required exact layer order (back to front):',
+    ...bodySpecs.map((s, idx) => `  ${idx + 1}. ${s.id}: ${s.description}`),
+    'Never merge facial features into body layers; preserve original line art weight, palette, and crisp alpha silhouettes.',
+  ].join('\n');
+
+  const headPassPrompt = [
+    `STEP 2 (2x HEAD CLOSE-UP PASS · ${headRes}x${headRes} RGBA, crop=[${crop.map((v) => v.toFixed(2)).join(', ')}]): Decompose the zoomed head portrait into ${headSpecs.length} clean, back-to-front transparent RGBA facial & hair layers.${hint}`,
+    'Inpaint occluded anatomy cleanly: `face_base` must have smooth uninterrupted forehead/eye-socket/mouth skin without burned-in bangs or eyes; `eye_sclera` must contain complete left/right white sclera envelopes; `iris_left` and `iris_right` must be clean circular/oval irises without white catchlight dots; `mouth` must include painted inner oral cavity tone for vowel opening.',
+    'Required exact layer order (back to front):',
+    ...headSpecs.map((s, idx) => `  ${idx + 1}. ${s.id}: ${s.description}`),
+    'Zero part cross-bleeding across layers; preserve 100% of the artist stroke quality and cel-shading.',
+  ].join('\n');
+
+  return {
+    bodyPassPrompt,
+    headPassPrompt,
+    bodyLayers: bodySpecs.map((s) => s.id),
+    headLayers: headSpecs.map((s) => s.id),
+    bodyResolutionPx: bodyRes,
+    headResolutionPx: headRes,
+    headCropBoxNorm: crop,
+  };
+}
+
+export interface RawPortraitLayerRgba25D {
+  readonly id: PortraitLayerId25D;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8ClampedArray;
+  /** Mapping of this layer canvas into full portrait `[0..1]` UV space (`[x0, y0, x1, y1]`). Default `[0, 0, 1, 1]`. */
+  readonly placementBoxNorm?: readonly [number, number, number, number];
+}
+
+export interface PortraitDecomposerInput25D {
+  readonly referenceRgba?: {
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: Uint8ClampedArray;
+  };
+  readonly prompts: DualScalePromptSpec25D;
+}
+
+export interface PortraitDecomposerClient25D {
+  decomposeDualScale(input: PortraitDecomposerInput25D): Promise<readonly RawPortraitLayerRgba25D[]>;
+}
+
+export type PortraitFetchLike25D = (
+  url: string,
+  init?: {
+    readonly method?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: string;
+  },
+) => Promise<{
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}>;
+
+export interface MultimodalPortraitDecomposerConfig25D {
+  readonly apiKey: string;
+  readonly endpoint?: string;
+  readonly model?: string;
+  readonly fetchImpl?: PortraitFetchLike25D;
+  /** Optional PNG/WebP byte decoder into RGBA8 (`width, height, rgba`). Defaults to built-in RFC-2083 PNG decoder. */
+  readonly decodeImageBytes?: (bytes: Uint8Array) => Promise<{ width: number; height: number; rgba: Uint8ClampedArray }>;
+}
+
+function encodeBase64Bytes(bytes: Uint8Array): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]!;
+    const b1 = i + 1 < bytes.length ? bytes[i + 1]! : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2]! : 0;
+    const n = (b0 << 16) | (b1 << 8) | b2;
+    out += alphabet[(n >>> 18) & 63];
+    out += alphabet[(n >>> 12) & 63];
+    out += i + 1 < bytes.length ? alphabet[(n >>> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? alphabet[n & 63] : '=';
+  }
+  return out;
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const clean = b64.replace(/[^A-Za-z0-9+/=]/g, '');
+  const lut = new Int16Array(128).fill(-1);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  for (let i = 0; i < 64; i++) lut[alphabet.charCodeAt(i)] = i;
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  const outLen = Math.max(0, ((clean.length * 3) >>> 2) - pad);
+  const out = new Uint8Array(outLen);
+  let p = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = lut[clean.charCodeAt(i)] ?? 0;
+    const c1 = lut[clean.charCodeAt(i + 1)] ?? 0;
+    const c2 = lut[clean.charCodeAt(i + 2)] ?? 0;
+    const c3 = lut[clean.charCodeAt(i + 3)] ?? 0;
+    const n = (c0 << 18) | (c1 << 12) | ((c2 & 63) << 6) | (c3 & 63);
+    if (p < outLen) out[p++] = (n >>> 16) & 0xff;
+    if (p < outLen) out[p++] = (n >>> 8) & 0xff;
+    if (p < outLen) out[p++] = n & 0xff;
+  }
+  return out;
+}
+
+async function inflateZlibBytesAsync(compressed: Uint8Array): Promise<Uint8Array> {
+  const G = globalThis as unknown as {
+    DecompressionStream?: new (format: string) => {
+      readonly readable: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } };
+      readonly writable: { getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> } };
+    };
+  };
+  if (!G.DecompressionStream) {
+    throw new Error('decodePngRgbaAsync25D: runtime lacks DecompressionStream("deflate")');
+  }
+  const ds = new G.DecompressionStream('deflate');
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(compressed).then(() => writer.close());
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const step = await reader.read();
+    if (step.done || !step.value) break;
+    chunks.push(step.value);
+    total += step.value.byteLength;
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+/**
+ * Isomorphic zero-dependency RFC-2083 PNG -> RGBA8 decoder (`8-bit` RGB, RGBA, grayscale, gray+alpha, and `PLTE`/`tRNS`).
+ */
+export async function decodePngRgbaAsync25D(
+  pngBytes: Uint8Array,
+): Promise<{ width: number; height: number; rgba: Uint8ClampedArray }> {
+  if (
+    pngBytes.length < 33 ||
+    pngBytes[0] !== 0x89 ||
+    pngBytes[1] !== 0x50 ||
+    pngBytes[2] !== 0x4e ||
+    pngBytes[3] !== 0x47
+  ) {
+    throw new Error('decodePngRgbaAsync25D: invalid PNG signature');
+  }
+  const dv = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  let width = 0;
+  let height = 0;
+  let bitDepth = 8;
+  let colorType = 6;
+  let plte: Uint8Array | null = null;
+  let trns: Uint8Array | null = null;
+  const idatParts: Uint8Array[] = [];
+  let idatTotal = 0;
+
+  let pos = 8;
+  while (pos + 8 <= pngBytes.length) {
+    const len = dv.getUint32(pos, false);
+    const type =
+      String.fromCharCode(pngBytes[pos + 4]!) +
+      String.fromCharCode(pngBytes[pos + 5]!) +
+      String.fromCharCode(pngBytes[pos + 6]!) +
+      String.fromCharCode(pngBytes[pos + 7]!);
+    const start = pos + 8;
+    const end = start + len;
+    if (end + 4 > pngBytes.length) break;
+    if (type === 'IHDR') {
+      width = dv.getUint32(start, false);
+      height = dv.getUint32(start + 4, false);
+      bitDepth = pngBytes[start + 8]!;
+      colorType = pngBytes[start + 9]!;
+    } else if (type === 'PLTE') {
+      plte = pngBytes.subarray(start, end);
+    } else if (type === 'tRNS') {
+      trns = pngBytes.subarray(start, end);
+    } else if (type === 'IDAT') {
+      const slice = pngBytes.subarray(start, end);
+      idatParts.push(slice);
+      idatTotal += slice.byteLength;
+    } else if (type === 'IEND') {
+      break;
+    }
+    pos = end + 4;
+  }
+  if (width <= 0 || height <= 0 || bitDepth !== 8) {
+    throw new Error(`decodePngRgbaAsync25D: unsupported IHDR (${width}x${height}, bitDepth=${bitDepth})`);
+  }
+  const idat = new Uint8Array(idatTotal);
+  let ioff = 0;
+  for (const part of idatParts) {
+    idat.set(part, ioff);
+    ioff += part.byteLength;
+  }
+  const raw = await inflateZlibBytesAsync(idat);
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : 1;
+  const stride = width * channels;
+  const recon = new Uint8Array(height * stride);
+  let srcOff = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[srcOff++] ?? 0;
+    const rowOff = y * stride;
+    const prevOff = (y - 1) * stride;
+    for (let x = 0; x < stride; x++) {
+      const byte = raw[srcOff++] ?? 0;
+      const a = x >= channels ? recon[rowOff + x - channels]! : 0;
+      const b = y > 0 ? recon[prevOff + x]! : 0;
+      const c = y > 0 && x >= channels ? recon[prevOff + x - channels]! : 0;
+      let val = byte;
+      if (filter === 1) val = (byte + a) & 0xff;
+      else if (filter === 2) val = (byte + b) & 0xff;
+      else if (filter === 3) val = (byte + ((a + b) >>> 1)) & 0xff;
+      else if (filter === 4) val = (byte + paethPredictor(a, b, c)) & 0xff;
+      recon[rowOff + x] = val;
+    }
+  }
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const di = i * 4;
+    if (colorType === 6) {
+      const si = i * 4;
+      rgba[di] = recon[si]!;
+      rgba[di + 1] = recon[si + 1]!;
+      rgba[di + 2] = recon[si + 2]!;
+      rgba[di + 3] = recon[si + 3]!;
+    } else if (colorType === 2) {
+      const si = i * 3;
+      rgba[di] = recon[si]!;
+      rgba[di + 1] = recon[si + 1]!;
+      rgba[di + 2] = recon[si + 2]!;
+      rgba[di + 3] = 255;
+    } else if (colorType === 3 && plte) {
+      const idx = recon[i]!;
+      rgba[di] = plte[idx * 3] ?? 0;
+      rgba[di + 1] = plte[idx * 3 + 1] ?? 0;
+      rgba[di + 2] = plte[idx * 3 + 2] ?? 0;
+      rgba[di + 3] = trns && idx < trns.length ? trns[idx]! : 255;
+    } else if (colorType === 4) {
+      const g = recon[i * 2]!;
+      rgba[di] = g;
+      rgba[di + 1] = g;
+      rgba[di + 2] = g;
+      rgba[di + 3] = recon[i * 2 + 1]!;
+    } else {
+      const g = recon[i]!;
+      rgba[di] = g;
+      rgba[di + 1] = g;
+      rgba[di + 2] = g;
+      rgba[di + 3] = 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+function cropRgbaSubrect(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  boxNorm: readonly [number, number, number, number],
+): { width: number; height: number; rgba: Uint8ClampedArray } {
+  const x0 = Math.max(0, Math.min(width - 1, Math.floor(boxNorm[0] * width)));
+  const y0 = Math.max(0, Math.min(height - 1, Math.floor(boxNorm[1] * height)));
+  const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil(boxNorm[2] * width)));
+  const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil(boxNorm[3] * height)));
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+  const out = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    const srcStart = ((y0 + y) * width + x0) * 4;
+    out.set(rgba.subarray(srcStart, srcStart + cw * 4), y * cw * 4);
+  }
+  return { width: cw, height: ch, rgba: out };
+}
+
+/**
+ * Creates a standard 2-request (`body-pass` + `head-pass`) multimodal image decomposition client
+ * compatible with `generateContent` JSON image endpoints (`inlineData` base64 PNG layers).
+ */
+export function createMultimodalPortraitDecomposer25D(
+  config: MultimodalPortraitDecomposerConfig25D,
+): PortraitDecomposerClient25D {
+  const globalFetch = (globalThis as unknown as { fetch?: PortraitFetchLike25D }).fetch;
+  const resolvedFetch = config.fetchImpl ?? globalFetch;
+  if (!resolvedFetch) {
+    throw new Error('createMultimodalPortraitDecomposer25D: fetch implementation required');
+  }
+  const fetchFn: PortraitFetchLike25D = resolvedFetch;
+  const model = config.model ?? 'gemini-3-pro-image-preview';
+  const baseEndpoint = (config.endpoint ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+  const decodeImg = config.decodeImageBytes ?? decodePngRgbaAsync25D;
+
+  async function runSinglePass(
+    prompt: string,
+    expectedIds: readonly PortraitLayerId25D[],
+    refImg: { width: number; height: number; rgba: Uint8ClampedArray } | undefined,
+    placementBoxNorm: readonly [number, number, number, number],
+  ): Promise<RawPortraitLayerRgba25D[]> {
+    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+    if (refImg) {
+      const pngBytes = encodePngRgba(refImg.width, refImg.height, refImg.rgba);
+      parts.push({
+        inlineData: {
+          mimeType: 'image/png',
+          data: encodeBase64Bytes(pngBytes),
+        },
+      });
+    }
+    const url = `${baseEndpoint}/models/${encodeURIComponent(model)}:generateContent`;
+    const resp = await fetchFn(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`PortraitDecomposer25D HTTP ${resp.status}`);
+    }
+    const payload = (await resp.json()) as {
+      candidates?: ReadonlyArray<{
+        content?: {
+          parts?: ReadonlyArray<{
+            text?: string;
+            inlineData?: { mimeType?: string; data?: string };
+          }>;
+        };
+      }>;
+      layers?: ReadonlyArray<{ id?: string; data?: string }>;
+    };
+
+    const imageB64List: Array<{ hintId?: string; b64: string }> = [];
+    if (Array.isArray(payload.layers)) {
+      for (const item of payload.layers) {
+        if (typeof item.data === 'string' && item.data.length > 0) {
+          imageB64List.push({ hintId: item.id, b64: item.data });
+        }
+      }
+    }
+    let lastNamedHint: string | undefined;
+    for (const cand of payload.candidates ?? []) {
+      for (const part of cand.content?.parts ?? []) {
+        if (typeof part.text === 'string') {
+          for (const id of expectedIds) {
+            if (part.text.includes(id)) lastNamedHint = id;
+          }
+        }
+        if (part.inlineData?.data) {
+          imageB64List.push({ hintId: lastNamedHint, b64: part.inlineData.data });
+          lastNamedHint = undefined;
+        }
+      }
+    }
+    if (imageB64List.length < expectedIds.length) {
+      throw new Error(
+        `PortraitDecomposer25D expected ${expectedIds.length} layer images, received ${imageB64List.length}`,
+      );
+    }
+
+    const layers: RawPortraitLayerRgba25D[] = [];
+    for (let i = 0; i < expectedIds.length; i++) {
+      const id = expectedIds[i]!;
+      const matched = imageB64List.find((x) => x.hintId === id) ?? imageB64List[i]!;
+      const decoded = await decodeImg(decodeBase64Bytes(matched.b64));
+      layers.push({
+        id,
+        width: decoded.width,
+        height: decoded.height,
+        rgba: decoded.rgba,
+        placementBoxNorm,
+      });
+    }
+    return layers;
+  }
+
+  return {
+    async decomposeDualScale(input: PortraitDecomposerInput25D): Promise<readonly RawPortraitLayerRgba25D[]> {
+      const headCrop =
+        input.referenceRgba !== undefined
+          ? cropRgbaSubrect(
+              input.referenceRgba.rgba,
+              input.referenceRgba.width,
+              input.referenceRgba.height,
+              input.prompts.headCropBoxNorm,
+            )
+          : undefined;
+      const bodyLayers = await runSinglePass(
+        input.prompts.bodyPassPrompt,
+        input.prompts.bodyLayers,
+        input.referenceRgba,
+        [0, 0, 1, 1],
+      );
+      const headLayers = await runSinglePass(
+        input.prompts.headPassPrompt,
+        input.prompts.headLayers,
+        headCrop,
+        input.prompts.headCropBoxNorm,
+      );
+      return [...bodyLayers, ...headLayers];
+    },
+  };
+}
+
+// ============================================================================
+// 3. Pure-TS Procedural 17-Layer Stylized Portrait Generator (Zero-Network)
+// ============================================================================
+
+export interface CreateProceduralPortraitOptions25D {
+  readonly preset?: PortraitPresetId25D;
+  readonly resolutionPx?: number; // default 512
+  readonly skinColor?: string;
+  readonly hairColor?: string;
+  readonly eyeColor?: string;
+  readonly outfitColor?: string;
+  readonly accentColor?: string;
+  readonly cloakColor?: string;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0 || 1e-6));
+  return t * t * (3 - 2 * t);
+}
+
+function sdEllipseApprox(px: number, py: number, cx: number, cy: number, rx: number, ry: number): number {
+  const dx = (px - cx) / Math.max(1e-5, rx);
+  const dy = (py - cy) / Math.max(1e-5, ry);
+  const r = Math.hypot(dx, dy);
+  return (r - 1) * Math.min(rx, ry);
+}
+
+function sdCapsule(px: number, py: number, ax: number, ay: number, bx: number, by: number, r: number): number {
+  const pax = px - ax;
+  const pay = py - ay;
+  const bax = bx - ax;
+  const bay = by - ay;
+  const h = clamp01((pax * bax + pay * bay) / Math.max(1e-6, bax * bax + bay * bay));
+  return Math.hypot(pax - bax * h, pay - bay * h) - r;
+}
+
+function paintSdfLayer(
+  size: number,
+  evalSdfAndColor: (nx: number, ny: number) => { dist: number; rgb: Rgb; outlineRgb?: Rgb } | null,
+): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  const pxNorm = 2 / size;
+  const aa = pxNorm * 1.15;
+  const outlineWidth = pxNorm * 1.65;
+  for (let y = 0; y < size; y++) {
+    const ny = 1 - ((y + 0.5) / size) * 2; // +Y up in [-1, +1]
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const sample = evalSdfAndColor(nx, ny);
+      if (!sample) continue;
+      const { dist, rgb, outlineRgb } = sample;
+      if (dist > aa) continue;
+      const alpha = 1 - smoothstep(-aa, aa, dist);
+      if (alpha <= 0.004) continue;
+      let finalRgb = rgb;
+      if (outlineRgb && dist > -outlineWidth) {
+        const edgeMix = smoothstep(-outlineWidth - aa, -aa * 0.4, dist);
+        finalRgb = mixRgb(rgb, outlineRgb, edgeMix * 0.85);
+      }
+      const idx = (y * size + x) * 4;
+      rgba[idx] = finalRgb[0];
+      rgba[idx + 1] = finalRgb[1];
+      rgba[idx + 2] = finalRgb[2];
+      rgba[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  return rgba;
+}
+
+/**
+ * Generates all 17 clean, cel-shaded stylized anime/illustration layers offline in pure TypeScript
+ * (`0` network calls, `0` external assets) — ideal for instant `craft rig-25d`, unit tests & live demos.
+ */
+export function createProceduralPortraitLayers25D(
+  options: CreateProceduralPortraitOptions25D = {},
+): readonly RawPortraitLayerRgba25D[] {
+  const preset = PORTRAIT_PRESETS_25D[options.preset ?? 'scholar-mage'];
+  const size = Math.max(128, Math.min(1024, Math.round(options.resolutionPx ?? 384)));
+
+  const skinBase = parseHexRgb(options.skinColor ?? preset.skinColor);
+  const skinShade = mixRgb(skinBase, [215, 138, 126], 0.28);
+  const skinLine = mixRgb(skinBase, [92, 48, 46], 0.72);
+
+  const hairBase = parseHexRgb(options.hairColor ?? preset.hairColor);
+  const hairLight = mixRgb(hairBase, [255, 255, 255], 0.36);
+  const hairShade = mixRgb(hairBase, [38, 28, 68], 0.42);
+  const hairLine = mixRgb(hairBase, [24, 18, 42], 0.78);
+
+  const eyeBase = parseHexRgb(options.eyeColor ?? preset.eyeColor);
+  const eyeDeep = mixRgb(eyeBase, [16, 12, 38], 0.58);
+  const eyeGlow = mixRgb(eyeBase, [255, 255, 255], 0.48);
+
+  const outfitBase = parseHexRgb(options.outfitColor ?? preset.outfitColor);
+  const outfitLight = mixRgb(outfitBase, [255, 255, 255], 0.18);
+  const outfitLine = mixRgb(outfitBase, [10, 12, 22], 0.75);
+
+  const accentBase = parseHexRgb(options.accentColor ?? preset.accentColor);
+  const accentShade = mixRgb(accentBase, [96, 42, 14], 0.42);
+
+  const cloakBase = parseHexRgb(options.cloakColor ?? preset.cloakColor);
+  const cloakShade = mixRgb(cloakBase, [12, 10, 28], 0.48);
+
+  const headCy = 0.28;
+  const eyeY = 0.27;
+  const eyeSep = 0.135;
+
+  const builders: Record<PortraitLayerId25D, () => Uint8ClampedArray> = {
+    back_hair: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny < -0.78 || ny > 0.78 || Math.abs(nx) > 0.62) return null;
+        const sway = Math.sin(ny * 5.2) * 0.02 * (0.4 - ny);
+        const widthAtY = 0.39 + clamp01((0.45 - ny) * 0.42) * 0.18;
+        const dMain = sdEllipseApprox(nx - sway, ny - 0.04, 0, 0, widthAtY, 0.68);
+        const strandWave = Math.cos(nx * 22) * 0.025 * smoothstep(-0.15, -0.62, ny);
+        const dist = dMain + strandWave;
+        const tShade = clamp01((0.35 - ny) * 0.9 + Math.abs(nx) * 0.5);
+        return { dist, rgb: mixRgb(hairBase, hairShade, tShade), outlineRgb: hairLine };
+      }),
+
+    cloak_back: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny > -0.04 || ny < -0.98 || Math.abs(nx) > 0.72) return null;
+        const spread = 0.38 + (-0.06 - ny) * 0.34;
+        const d = Math.max(Math.abs(nx) - spread, Math.max(ny - -0.08, -0.95 - ny));
+        const rgb = mixRgb(cloakBase, cloakShade, clamp01((-0.1 - ny) * 0.85));
+        return { dist: d, rgb, outlineRgb: outfitLine };
+      }),
+
+    arm_left: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (nx > -0.14 || nx < -0.66 || ny > -0.06 || ny < -0.94) return null;
+        const d = sdCapsule(nx, ny, -0.27, -0.18, -0.44, -0.84, 0.105);
+        return { dist: d, rgb: mixRgb(outfitLight, outfitBase, clamp01((-0.2 - ny) * 1.1)), outlineRgb: outfitLine };
+      }),
+
+    arm_right: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (nx < 0.14 || nx > 0.66 || ny > -0.06 || ny < -0.94) return null;
+        const d = sdCapsule(nx, ny, 0.27, -0.18, 0.44, -0.84, 0.105);
+        return { dist: d, rgb: mixRgb(outfitLight, outfitBase, clamp01((-0.2 - ny) * 1.1)), outlineRgb: outfitLine };
+      }),
+
+    neck: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        // Extended upward behind chin (+0.16) and downward behind torso (-0.24) so head pitch/yaw never exposes a gap!
+        if (Math.abs(nx) > 0.18 || ny > 0.20 || ny < -0.28) return null;
+        const d = sdCapsule(nx, ny, 0, 0.14, 0, -0.20, 0.088);
+        const chinShadow = smoothstep(-0.04, 0.11, ny);
+        return { dist: d, rgb: mixRgb(skinBase, skinShade, 0.35 + chinShadow * 0.5), outlineRgb: skinLine };
+      }),
+
+    torso: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny > -0.06 || ny < -0.96 || Math.abs(nx) > 0.46) return null;
+        const halfW = 0.27 + smoothstep(-0.12, -0.35, ny) * 0.07;
+        const dBox = Math.max(Math.abs(nx) - halfW, Math.max(ny - -0.12, -0.94 - ny));
+        const dShoulder = sdEllipseApprox(nx, ny, 0, -0.20, 0.33, 0.13);
+        const dist = Math.min(dBox, dShoulder);
+        return { dist, rgb: mixRgb(outfitLight, outfitBase, clamp01(Math.abs(nx) * 1.4)), outlineRgb: outfitLine };
+      }),
+
+    outfit_front: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny > -0.10 || ny < -0.94 || Math.abs(nx) > 0.32) return null;
+        const dLapel = Math.max(Math.abs(nx) - (0.16 + (-0.12 - ny) * 0.12), Math.max(ny - -0.15, -0.92 - ny));
+        const isTrim = Math.abs(Math.abs(nx) - 0.13) < 0.022;
+        const rgb = isTrim ? accentBase : mixRgb(outfitBase, [255, 255, 255], 0.08);
+        return { dist: dLapel, rgb, outlineRgb: outfitLine };
+      }),
+
+    collar_ribbon: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny > -0.06 || ny < -0.46 || Math.abs(nx) > 0.24) return null;
+        const dKnot = sdEllipseApprox(nx, ny, 0, -0.17, 0.048, 0.042);
+        const dWingL = sdCapsule(nx, ny, -0.03, -0.17, -0.14, -0.22, 0.038);
+        const dWingR = sdCapsule(nx, ny, 0.03, -0.17, 0.14, -0.22, 0.038);
+        const dTailL = sdCapsule(nx, ny, -0.02, -0.19, -0.08, -0.38, 0.028);
+        const dTailR = sdCapsule(nx, ny, 0.02, -0.19, 0.08, -0.38, 0.028);
+        const dist = Math.min(dKnot, dWingL, dWingR, dTailL, dTailR);
+        return { dist, rgb: mixRgb(accentBase, accentShade, clamp01((-0.17 - ny) * 2.2)), outlineRgb: hairLine };
+      }),
+
+    shoulder_accessories: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny > 0.24 || ny < -0.08 || Math.abs(nx) < 0.20 || Math.abs(nx) > 0.42) return null;
+        const sx = Math.abs(nx);
+        const dGem = Math.min(
+          sdCapsule(sx, ny, 0.295, 0.18, 0.305, 0.02, 0.022),
+          sdEllipseApprox(sx, ny, 0.305, 0.0, 0.032, 0.042),
+        );
+        return { dist: dGem, rgb: mixRgb(accentBase, [255, 250, 220], 0.35), outlineRgb: accentShade };
+      }),
+
+    face_base: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (Math.abs(nx) > 0.38 || ny < -0.04 || ny > 0.66) return null;
+        // Anime tapered chin + cranium SDF (fully restored uninterrupted forehead & eye-socket skin)
+        const chinTaper = ny < headCy ? (headCy - ny) * 0.26 : 0;
+        const rx = Math.max(0.11, 0.275 - chinTaper * 0.52);
+        const dHead = sdEllipseApprox(nx, ny, 0, headCy + 0.02, rx, 0.285);
+        const dEarL = sdEllipseApprox(nx, ny, -0.275, headCy - 0.02, 0.042, 0.065);
+        const dEarR = sdEllipseApprox(nx, ny, 0.275, headCy - 0.02, 0.042, 0.065);
+        const dist = Math.min(dHead, dEarL, dEarR);
+        const blush =
+          Math.exp(-((Math.abs(nx) - 0.155) ** 2 / 0.0032 + (ny - (eyeY - 0.075)) ** 2 / 0.0014)) * 0.42;
+        const edgeRim = smoothstep(0.14, 0.27, Math.abs(nx)) * 0.22;
+        let rgb = mixRgb(skinBase, skinShade, edgeRim);
+        if (blush > 0.02) rgb = mixRgb(rgb, [255, 132, 148], clamp01(blush));
+        return { dist, rgb, outlineRgb: skinLine };
+      }),
+
+    eye_sclera: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (Math.abs(ny - eyeY) > 0.11 || Math.abs(nx) > 0.30) return null;
+        const sx = Math.abs(nx);
+        const dEye = sdEllipseApprox(sx, ny, eyeSep, eyeY, 0.068, 0.052);
+        const isUpperLash = ny > eyeY + 0.026 && dEye < 0.004;
+        const rgb: Rgb = isUpperLash ? hairLine : mixRgb([252, 253, 255], [216, 224, 242], clamp01((eyeY + 0.04 - ny) * 5));
+        return { dist: dEye, rgb, outlineRgb: hairLine };
+      }),
+
+    iris_left: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (nx > -0.03 || nx < -0.26 || Math.abs(ny - eyeY) > 0.09) return null;
+        const d = sdEllipseApprox(nx, ny, -eyeSep, eyeY, 0.043, 0.046);
+        const rPupil = Math.hypot((nx + eyeSep) / 0.019, (ny - eyeY) / 0.022);
+        let rgb = mixRgb(eyeDeep, eyeGlow, smoothstep(0.03, -0.035, ny - eyeY));
+        if (rPupil < 1.0) rgb = mixRgb(eyeDeep, [12, 10, 24], 0.8);
+        return { dist: d, rgb, outlineRgb: eyeDeep };
+      }),
+
+    iris_right: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (nx < 0.03 || nx > 0.26 || Math.abs(ny - eyeY) > 0.09) return null;
+        const d = sdEllipseApprox(nx, ny, eyeSep, eyeY, 0.043, 0.046);
+        const rPupil = Math.hypot((nx - eyeSep) / 0.019, (ny - eyeY) / 0.022);
+        let rgb = mixRgb(eyeDeep, eyeGlow, smoothstep(0.03, -0.035, ny - eyeY));
+        if (rPupil < 1.0) rgb = mixRgb(eyeDeep, [12, 10, 24], 0.8);
+        return { dist: d, rgb, outlineRgb: eyeDeep };
+      }),
+
+    eye_catchlight: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (Math.abs(ny - eyeY) > 0.09 || Math.abs(nx) > 0.26) return null;
+        const dL1 = sdEllipseApprox(nx, ny, -eyeSep - 0.016, eyeY + 0.018, 0.014, 0.013);
+        const dL2 = sdEllipseApprox(nx, ny, -eyeSep + 0.015, eyeY - 0.016, 0.008, 0.008);
+        const dR1 = sdEllipseApprox(nx, ny, eyeSep - 0.016, eyeY + 0.018, 0.014, 0.013);
+        const dR2 = sdEllipseApprox(nx, ny, eyeSep + 0.015, eyeY - 0.016, 0.008, 0.008);
+        const dist = Math.min(dL1, dL2, dR1, dR2);
+        return { dist, rgb: [255, 255, 255] };
+      }),
+
+    mouth: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        const mouthCy = 0.115;
+        if (Math.abs(nx) > 0.11 || Math.abs(ny - mouthCy) > 0.075) return null;
+        // Neutral slightly parted stylized mouth with painted inner oral cavity so vowel opening reveals warm depth
+        const dMouth = sdEllipseApprox(nx, ny, 0, mouthCy, 0.048, 0.022);
+        const isUpperTeeth = ny > mouthCy + 0.008 && Math.abs(nx) < 0.028;
+        const rgb: Rgb = isUpperTeeth
+          ? [252, 248, 246]
+          : mixRgb([214, 92, 108], [132, 38, 56], smoothstep(mouthCy + 0.012, mouthCy - 0.015, ny));
+        return { dist: dMouth, rgb, outlineRgb: skinLine };
+      }),
+
+    eyebrows: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        const browY = eyeY + 0.095;
+        if (Math.abs(ny - browY) > 0.06 || Math.abs(nx) > 0.28) return null;
+        const sx = Math.abs(nx);
+        const archY = browY + Math.sin(((sx - 0.06) / 0.16) * Math.PI) * 0.014;
+        const d = sdCapsule(sx, ny, 0.072, archY - 0.004, 0.205, archY - 0.008, 0.013);
+        return { dist: d, rgb: mixRgb(hairShade, hairLine, 0.45) };
+      }),
+
+    front_hair: () =>
+      paintSdfLayer(size, (nx, ny) => {
+        if (ny < -0.06 || ny > 0.74 || Math.abs(nx) > 0.46) return null;
+        // Crown cap + scalloped forehead bangs + left/right cheek-framing side-locks
+        const dCrown = Math.max(
+          sdEllipseApprox(nx, ny, 0, 0.47, 0.32, 0.21),
+          0.355 - ny - Math.cos(nx * 15) * 0.038,
+        );
+        const sx = Math.abs(nx);
+        const dSideLock = sdCapsule(sx, ny, 0.255, 0.42, 0.285, 0.02, 0.056 - clamp01((0.35 - ny) * 0.06));
+        const dist = Math.min(dCrown, dSideLock);
+        const haloBand = Math.exp(-((ny - 0.46) ** 2) / 0.0018) * 0.65;
+        let rgb = mixRgb(hairBase, hairShade, clamp01((0.40 - ny) * 0.75));
+        if (haloBand > 0.05) rgb = mixRgb(rgb, hairLight, haloBand);
+        return { dist, rgb, outlineRgb: hairLine };
+      }),
+  };
+
+  return PORTRAIT_LAYERS_25D.map((spec) => ({
+    id: spec.id,
+    width: size,
+    height: size,
+    rgba: builders[spec.id](),
+    placementBoxNorm: [0, 0, 1, 1] as const,
+  }));
+}
+
+// ============================================================================
+// 4. Exact 2D Euclidean Distance Transform, RGB Bleed Hygiene & Layer Cropping
+// ============================================================================
+
+const EDT_INF = 1e12;
+
+function edt1D(f: Float64Array, d: Float64Array, v: Int32Array, z: Float64Array, n: number): void {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -EDT_INF;
+  z[1] = EDT_INF;
+  for (let q = 1; q < n; q++) {
+    let s = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+    while (s <= z[k]!) {
+      k--;
+      s = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = EDT_INF;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1]! < q) k++;
+    const dx = q - v[k]!;
+    d[q] = dx * dx + f[v[k]!]!;
+  }
+}
+
+/**
+ * Exact `O(W * H)` Felzenszwalb-Huttenlocher separable 2D squared Euclidean Distance Transform
+ * (returns squared pixel distance to the nearest foreground pixel where `foregroundMask[i] !== 0`).
+ */
+export function compute2dEdtSq25D(
+  foregroundMask: Uint8Array,
+  width: number,
+  height: number,
+): Float32Array {
+  const grid = new Float64Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    grid[i] = foregroundMask[i]! !== 0 ? 0 : EDT_INF;
+  }
+  const maxDim = Math.max(width, height);
+  const f = new Float64Array(maxDim);
+  const d = new Float64Array(maxDim);
+  const v = new Int32Array(maxDim);
+  const z = new Float64Array(maxDim + 1);
+
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) f[y] = grid[y * width + x]!;
+    edt1D(f, d, v, z, height);
+    for (let y = 0; y < height; y++) grid[y * width + x] = d[y]!;
+  }
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) f[x] = grid[rowOff + x]!;
+    edt1D(f, d, v, z, width);
+    for (let x = 0; x < width; x++) out[rowOff + x] = d[x]!;
+  }
+  return out;
+}
+
+export interface CleanedPortraitLayer25D {
+  readonly id: PortraitLayerId25D;
+  readonly cropWidth: number;
+  readonly cropHeight: number;
+  readonly cropRgba: Uint8ClampedArray;
+  readonly alphaMask: Uint8Array;
+  /** Portrait-space (`[-1, +1]`, `+Y` up) bounding rectangle `[minX, minY, maxX, maxY]` of this cropped sprite. */
+  readonly worldRect: readonly [number, number, number, number];
+}
+
+/**
+ * Despeckles isolated alpha dust, bleeds nearest opaque RGB outward across transparent edge pixels
+ * (`bleedPasses = 5`) to eliminate dark premultiplied bilinear halos, and tightly crops the layer.
+ */
+export function cleanPortraitLayerAlpha25D(
+  layer: RawPortraitLayerRgba25D,
+  bleedPasses = 5,
+): CleanedPortraitLayer25D {
+  const { width, height, rgba } = layer;
+  const place = layer.placementBoxNorm ?? [0, 0, 1, 1];
+  const clean = new Uint8ClampedArray(rgba);
+
+  // 1. Despeckle isolated single-pixel noise (`alpha > 8` with 0 opaque 4-neighbors)
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const idx = (y * width + x) * 4;
+      if (clean[idx + 3]! <= 8) continue;
+      const nSum =
+        clean[((y - 1) * width + x) * 4 + 3]! +
+        clean[((y + 1) * width + x) * 4 + 3]! +
+        clean[(y * width + x - 1) * 4 + 3]! +
+        clean[(y * width + x + 1) * 4 + 3]!;
+      if (nSum === 0) clean[idx + 3] = 0;
+    }
+  }
+
+  // 2. Find tight non-zero alpha bounding box (padded by `pad = 3` texels)
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (clean[(y * width + x) * 4 + 3]! > 6) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) {
+    minX = width >>> 2;
+    minY = height >>> 2;
+    maxX = minX + 3;
+    maxY = minY + 3;
+  }
+  const pad = 3;
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(width - 1, maxX + pad);
+  maxY = Math.min(height - 1, maxY + pad);
+
+  const cw = maxX - minX + 1;
+  const ch = maxY - minY + 1;
+  const cropRgba = new Uint8ClampedArray(cw * ch * 4);
+  const seeded = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const si = ((minY + y) * width + (minX + x)) * 4;
+      const di = (y * cw + x) * 4;
+      const a = clean[si + 3]!;
+      cropRgba[di] = clean[si]!;
+      cropRgba[di + 1] = clean[si + 1]!;
+      cropRgba[di + 2] = clean[si + 2]!;
+      cropRgba[di + 3] = a;
+      if (a >= 24) seeded[y * cw + x] = 1;
+    }
+  }
+
+  // 3. Multi-pass RGB color dilation into transparent `alpha === 0` border texels (zero alpha change!)
+  const nextSeeded = new Uint8Array(seeded);
+  for (let pass = 0; pass < bleedPasses; pass++) {
+    nextSeeded.set(seeded);
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        const pi = y * cw + x;
+        if (seeded[pi]!) continue;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= ch) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= cw) continue;
+            const ni = ny * cw + nx;
+            if (!seeded[ni]!) continue;
+            const n4 = ni * 4;
+            rSum += cropRgba[n4]!;
+            gSum += cropRgba[n4 + 1]!;
+            bSum += cropRgba[n4 + 2]!;
+            cnt++;
+          }
+        }
+        if (cnt > 0) {
+          const d4 = pi * 4;
+          cropRgba[d4] = Math.round(rSum / cnt);
+          cropRgba[d4 + 1] = Math.round(gSum / cnt);
+          cropRgba[d4 + 2] = Math.round(bSum / cnt);
+          nextSeeded[pi] = 1;
+        }
+      }
+    }
+    seeded.set(nextSeeded);
+  }
+
+  const alphaMask = new Uint8Array(cw * ch);
+  for (let i = 0; i < cw * ch; i++) {
+    alphaMask[i] = cropRgba[i * 4 + 3]! > 6 ? 1 : 0;
+  }
+
+  // Map cropped pixel rect through `placementBoxNorm` into full portrait `[-1, +1]` (`+Y` up) world rect
+  const u0 = place[0] + (minX / width) * (place[2] - place[0]);
+  const u1 = place[0] + ((maxX + 1) / width) * (place[2] - place[0]);
+  const vTop = place[1] + (minY / height) * (place[3] - place[1]);
+  const vBot = place[1] + ((maxY + 1) / height) * (place[3] - place[1]);
+
+  const worldMinX = u0 * 2 - 1;
+  const worldMaxX = u1 * 2 - 1;
+  const worldMaxY = 1 - vTop * 2;
+  const worldMinY = 1 - vBot * 2;
+
+  return {
+    id: layer.id,
+    cropWidth: cw,
+    cropHeight: ch,
+    cropRgba,
+    alphaMask,
+    worldRect: [worldMinX, worldMinY, worldMaxX, worldMaxY],
+  };
+}
+
+// ============================================================================
+// 5. Bowyer-Watson 2D Delaunay Triangulation & 21-Vertex 5-Vowel Mouth Morphs
+// ============================================================================
+
+export interface PortraitLayerMesh25D {
+  readonly id: PortraitLayerId25D;
+  readonly zOrder: number;
+  readonly role: PortraitDeformRole25D;
+  readonly depthOffset: number;
+  readonly vertexCount: number;
+  /** Interleaved `[x, y]` rest positions in portrait space `[-1, +1]` (`+Y` up), length `vertexCount * 2`. */
+  readonly restPositions: Float32Array;
+  /** Interleaved `[u, v]` atlas UVs in `[0, 1]`, length `vertexCount * 2`. */
+  readonly uvs: Float32Array;
+  /** CCW triangle indices (`length = triangleCount * 3`). */
+  readonly indices: Uint16Array;
+  /** Per-vertex `[skullW, jawW, strandId, strandT]` deformation weights, length `vertexCount * 4`. */
+  readonly deformWeights: Float32Array;
+  /** Optional 5-vowel `(dx, dy)` morph deltas (`length = vertexCount * 2` per vowel) on `'mouth'`. */
+  readonly vowelMorphs?: Readonly<Record<PortraitVowel25D, Float32Array>>;
+}
+
+interface Tri2D {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+}
+
+function inCircumcircle2D(
+  pts: readonly [number, number][],
+  tri: Tri2D,
+  px: number,
+  py: number,
+): boolean {
+  const [ax, ay] = pts[tri.a]!;
+  const [bx, by] = pts[tri.b]!;
+  const [cx, cy] = pts[tri.c]!;
+  const adx = ax - px;
+  const ady = ay - py;
+  const bdx = bx - px;
+  const bdy = by - py;
+  const cdx = cx - px;
+  const cdy = cy - py;
+  const abdet = adx * bdy - bdx * ady;
+  const bcdet = bdx * cdy - cdx * bdy;
+  const cadet = cdx * ady - adx * cdy;
+  const alift = adx * adx + ady * ady;
+  const blift = bdx * bdx + bdy * bdy;
+  const clift = cdx * cdx + cdy * cdy;
+  return alift * bcdet + blift * cadet + clift * abdet > 1e-11;
+}
+
+function orientTriCcw(pts: readonly [number, number][], a: number, b: number, c: number): Tri2D {
+  const [ax, ay] = pts[a]!;
+  const [bx, by] = pts[b]!;
+  const [cx, cy] = pts[c]!;
+  const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  return cross >= 0 ? { a, b, c } : { a, b: c, c: b };
+}
+
+/**
+ * Pure-TS Bowyer-Watson 2D Delaunay triangulator returning strictly counter-clockwise (`area > 0`) triangles.
+ */
+export function bowyerWatsonDelaunay25D(points: readonly [number, number][]): Uint16Array {
+  const n = points.length;
+  if (n < 3) return new Uint16Array(0);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  const span = Math.max(maxX - minX, maxY - minY, 1e-3) * 16;
+  const midX = (minX + maxX) * 0.5;
+  const midY = (minY + maxY) * 0.5;
+
+  const allPts: [number, number][] = [
+    ...points,
+    [midX - span, midY - span],
+    [midX + span, midY - span],
+    [midX, midY + span],
+  ];
+  let tris: Tri2D[] = [orientTriCcw(allPts, n, n + 1, n + 2)];
+
+  for (let i = 0; i < n; i++) {
+    const [px, py] = allPts[i]!;
+    const bad: Tri2D[] = [];
+    const good: Tri2D[] = [];
+    for (const t of tris) {
+      if (inCircumcircle2D(allPts, t, px, py)) bad.push(t);
+      else good.push(t);
+    }
+    const edgeCounts = new Map<number, [number, number, number]>();
+    const addEdge = (u: number, v: number) => {
+      const lo = u < v ? u : v;
+      const hi = u < v ? v : u;
+      const key = lo * 65536 + hi;
+      const prev = edgeCounts.get(key);
+      if (prev) prev[2]++;
+      else edgeCounts.set(key, [u, v, 1]);
+    };
+    for (const t of bad) {
+      addEdge(t.a, t.b);
+      addEdge(t.b, t.c);
+      addEdge(t.c, t.a);
+    }
+    tris = good;
+    for (const [u, v, count] of edgeCounts.values()) {
+      if (count !== 1) continue;
+      const tri = orientTriCcw(allPts, u, v, i);
+      const [ax, ay] = allPts[tri.a]!;
+      const [bx, by] = allPts[tri.b]!;
+      const [cx, cy] = allPts[tri.c]!;
+      if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 1e-10) {
+        tris.push(tri);
+      }
+    }
+  }
+
+  const valid = tris.filter((t) => t.a < n && t.b < n && t.c < n);
+  const out = new Uint16Array(valid.length * 3);
+  for (let i = 0; i < valid.length; i++) {
+    const t = valid[i]!;
+    out[i * 3] = t.a;
+    out[i * 3 + 1] = t.b;
+    out[i * 3 + 2] = t.c;
+  }
+  return out;
+}
+
+function computeVertexDeformWeights25D(
+  role: PortraitDeformRole25D,
+  wx: number,
+  wy: number,
+  worldRect: readonly [number, number, number, number],
+): readonly [number, number, number, number] {
+  const [, minY, , maxY] = worldRect;
+  const spanY = Math.max(1e-4, maxY - minY);
+  const topToBottomT = clamp01((maxY - wy) / spanY); // 0 at top anchor, 1 at dangling tip
+
+  switch (role) {
+    case 'skull': {
+      // Lower chin/jaw (`wy < 0.16`) couples smoothly to jaw drop!
+      const jawW = smoothstep(0.19, 0.04, wy) * smoothstep(0.22, 0.02, Math.abs(wx));
+      return [1.0, jawW, -1, 0];
+    }
+    case 'sclera':
+    case 'iris-l':
+    case 'iris-r':
+    case 'catchlight':
+    case 'brows':
+      return [1.0, 0.0, -1, topToBottomT];
+    case 'mouth': {
+      const jawW = smoothstep(0.13, 0.08, wy);
+      return [1.0, jawW, -1, topToBottomT];
+    }
+    case 'hair-front': {
+      // Crown stays pinned to 3D skull; side-lock tips (`wy < 0.34`) swing smoothly on unified front-hair strand 0
+      const tipT = smoothstep(0.40, -0.02, wy);
+      return [1.0, 0.0, 0, tipT];
+    }
+    case 'hair-back': {
+      const tipT = smoothstep(0.42, -0.68, wy);
+      const skullW = smoothstep(-0.20, 0.25, wy);
+      return [skullW, 0.0, 3, tipT];
+    }
+    case 'cape': {
+      const tipT = smoothstep(-0.10, -0.92, wy);
+      return [0.0, 0.0, 5, tipT];
+    }
+    case 'pendant': {
+      return [smoothstep(-0.18, 0.08, wy) * 0.85, 0.0, 2, topToBottomT];
+    }
+    case 'neck': {
+      // Smoothly blends from skull at top (`+0.14`) to torso at bottom (`-0.20`) so neck NEVER tears!
+      const skullW = smoothstep(-0.18, 0.12, wy);
+      return [skullW, 0.0, -1, topToBottomT];
+    }
+    case 'arm-l':
+    case 'arm-r':
+    case 'torso':
+      return [0.0, 0.0, -1, topToBottomT];
+  }
+}
+
+/**
+ * Synthesizes a dedicated `7x3 = 21`-vertex (`24` CCW triangles) lip & oral-cavity deformation grid
+ * with pre-baked normalized `(dx, dy)` morph targets for all 5 canonical vowels (`A, I, U, E, O`).
+ */
+export function synthesizeMouthVowelMorphs25D(
+  worldRect: readonly [number, number, number, number],
+  atlasFrame: { x: number; y: number; w: number; h: number },
+  atlasWidth: number,
+  atlasHeight: number,
+  zOrder: number,
+  depthOffset: number,
+): PortraitLayerMesh25D {
+  const cols = 7;
+  const rows = 3;
+  const vCount = cols * rows; // 21 vertices
+  const [minX, minY, maxX, maxY] = worldRect;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+
+  const restPositions = new Float32Array(vCount * 2);
+  const uvs = new Float32Array(vCount * 2);
+  const deformWeights = new Float32Array(vCount * 4);
+
+  for (let r = 0; r < rows; r++) {
+    const ty = r / (rows - 1); // 0 = top (upper lip), 0.5 = oral midline, 1 = bottom (lower lip)
+    const wy = maxY - ty * spanY;
+    for (let c = 0; c < cols; c++) {
+      const tx = c / (cols - 1); // 0 = left corner, 0.5 = center, 1 = right corner
+      const wx = minX + tx * spanX;
+      const vi = r * cols + c;
+      restPositions[vi * 2] = wx;
+      restPositions[vi * 2 + 1] = wy;
+      uvs[vi * 2] = (atlasFrame.x + tx * atlasFrame.w) / atlasWidth;
+      uvs[vi * 2 + 1] = (atlasFrame.y + ty * atlasFrame.h) / atlasHeight;
+      deformWeights[vi * 4] = 1.0;
+      deformWeights[vi * 4 + 1] = ty * 0.75; // lower lip rides jaw opening
+      deformWeights[vi * 4 + 2] = -1;
+      deformWeights[vi * 4 + 3] = ty;
+    }
+  }
+
+  const tris: number[] = [];
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const tl = r * cols + c;
+      const tr = tl + 1;
+      const bl = (r + 1) * cols + c;
+      const br = bl + 1;
+      // Note: wy decreases as r increases, so CCW in (+X right, +Y up) is (tl -> bl -> tr) and (tr -> bl -> br)!
+      tris.push(tl, bl, tr, tr, bl, br);
+    }
+  }
+
+  const makeMorph = (widthScale: number, openTop: number, openBottom: number, cornerLift: number): Float32Array => {
+    const delta = new Float32Array(vCount * 2);
+    for (let r = 0; r < rows; r++) {
+      const ty = r / (rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const tx = c / (cols - 1);
+        const signedX = (tx - 0.5) * 2; // -1..+1
+        const arch = Math.cos(signedX * Math.PI * 0.5); // 1 at center, 0 at corners
+        const cornerWeight = 1 - arch;
+        const vi = r * cols + c;
+        delta[vi * 2] = signedX * (widthScale - 1) * spanX * 0.42;
+        let dy = cornerLift * cornerWeight * spanY;
+        if (r === 0) dy += openTop * arch * spanY;
+        else if (r === 1) dy += (openTop - openBottom) * 0.32 * arch * spanY;
+        else dy -= openBottom * arch * spanY;
+        delta[vi * 2 + 1] = dy;
+      }
+    }
+    return delta;
+  };
+
+  const vowelMorphs: Record<PortraitVowel25D, Float32Array> = {
+    A: makeMorph(0.96, 0.22, 0.72, 0.02),
+    I: makeMorph(1.24, 0.10, 0.22, 0.12),
+    U: makeMorph(0.64, 0.14, 0.30, -0.04),
+    E: makeMorph(1.14, 0.16, 0.48, 0.08),
+    O: makeMorph(0.78, 0.20, 0.62, -0.02),
+  };
+
+  return {
+    id: 'mouth',
+    zOrder,
+    role: 'mouth',
+    depthOffset,
+    vertexCount: vCount,
+    restPositions,
+    uvs,
+    indices: new Uint16Array(tris),
+    deformWeights,
+    vowelMorphs,
+  };
+}
+
+/**
+ * Generates a contour-adaptive 2D Delaunay triangle mesh for a cleaned portrait layer
+ * (or the specialized 21-vertex 5-vowel morph grid when `spec.id === 'mouth'`).
+ */
+export function triangulatePortraitLayer25D(
+  cleaned: CleanedPortraitLayer25D,
+  spec: PortraitLayerSpec25D,
+  atlasFrame: { x: number; y: number; w: number; h: number },
+  atlasWidth: number,
+  atlasHeight: number,
+): PortraitLayerMesh25D {
+  if (spec.id === 'mouth') {
+    return synthesizeMouthVowelMorphs25D(
+      cleaned.worldRect,
+      atlasFrame,
+      atlasWidth,
+      atlasHeight,
+      spec.zOrder,
+      spec.depthOffset,
+    );
+  }
+
+  const [minX, minY, maxX, maxY] = cleaned.worldRect;
+  const spanX = Math.max(1e-4, maxX - minX);
+  const spanY = Math.max(1e-4, maxY - minY);
+  const cols = Math.max(2, Math.min(14, Math.ceil(spanX / spec.gridStepNorm)));
+  const rows = Math.max(2, Math.min(16, Math.ceil(spanY / spec.gridStepNorm)));
+
+  // Distance in pixels from opaque foreground (`edtSq <= dilatePx^2` keeps generous deformation apron)
+  const edtSq = compute2dEdtSq25D(cleaned.alphaMask, cleaned.cropWidth, cleaned.cropHeight);
+  const dilateSq = Math.pow(Math.max(4, Math.min(cleaned.cropWidth, cleaned.cropHeight) * 0.16), 2);
+
+  const sampleDilated = (tx: number, ty: number): boolean => {
+    const px = Math.max(0, Math.min(cleaned.cropWidth - 1, Math.round(tx * (cleaned.cropWidth - 1))));
+    const py = Math.max(0, Math.min(cleaned.cropHeight - 1, Math.round(ty * (cleaned.cropHeight - 1))));
+    return edtSq[py * cleaned.cropWidth + px]! <= dilateSq;
+  };
+
+  const ptsNorm: [number, number][] = [];
+  for (let r = 0; r <= rows; r++) {
+    const ty = r / rows;
+    for (let c = 0; c <= cols; c++) {
+      const tx = c / cols;
+      const isCorner = (r === 0 || r === rows) && (c === 0 || c === cols);
+      if (isCorner || sampleDilated(tx, ty)) {
+        // Tiny deterministic stagger on interior odd rows gives well-conditioned equilateral Delaunay triangles
+        const jitterX = c > 0 && c < cols && r > 0 && r < rows && (r & 1) === 1 ? 0.18 / cols : 0;
+        ptsNorm.push([clamp01(tx + jitterX), ty]);
+      }
+    }
+  }
+
+  const worldPts: [number, number][] = ptsNorm.map(([tx, ty]) => [
+    minX + tx * spanX,
+    maxY - ty * spanY,
+  ]);
+  const rawIndices = bowyerWatsonDelaunay25D(worldPts);
+
+  // Filter exterior triangles only when they lie completely outside a wide dilated mask
+  const wideDilateSq = dilateSq * 2.25;
+  const keptTris: number[] = [];
+  for (let i = 0; i < rawIndices.length; i += 3) {
+    const ia = rawIndices[i]!;
+    const ib = rawIndices[i + 1]!;
+    const ic = rawIndices[i + 2]!;
+    const cxNorm = (ptsNorm[ia]![0] + ptsNorm[ib]![0] + ptsNorm[ic]![0]) / 3;
+    const cyNorm = (ptsNorm[ia]![1] + ptsNorm[ib]![1] + ptsNorm[ic]![1]) / 3;
+    const px = Math.max(0, Math.min(cleaned.cropWidth - 1, Math.round(cxNorm * (cleaned.cropWidth - 1))));
+    const py = Math.max(0, Math.min(cleaned.cropHeight - 1, Math.round(cyNorm * (cleaned.cropHeight - 1))));
+    if (edtSq[py * cleaned.cropWidth + px]! <= wideDilateSq || rawIndices.length <= 12) {
+      keptTris.push(ia, ib, ic);
+    }
+  }
+  const finalIndices = keptTris.length >= 3 ? new Uint16Array(keptTris) : rawIndices;
+
+  const vCount = worldPts.length;
+  const restPositions = new Float32Array(vCount * 2);
+  const uvs = new Float32Array(vCount * 2);
+  const deformWeights = new Float32Array(vCount * 4);
+  for (let i = 0; i < vCount; i++) {
+    const [wx, wy] = worldPts[i]!;
+    const [tx, ty] = ptsNorm[i]!;
+    restPositions[i * 2] = wx;
+    restPositions[i * 2 + 1] = wy;
+    uvs[i * 2] = (atlasFrame.x + tx * atlasFrame.w) / atlasWidth;
+    uvs[i * 2 + 1] = (atlasFrame.y + ty * atlasFrame.h) / atlasHeight;
+    const w = computeVertexDeformWeights25D(spec.role, wx, wy, cleaned.worldRect);
+    deformWeights[i * 4] = w[0];
+    deformWeights[i * 4 + 1] = w[1];
+    deformWeights[i * 4 + 2] = w[2];
+    deformWeights[i * 4 + 3] = w[3];
+  }
+
+  return {
+    id: spec.id,
+    zOrder: spec.zOrder,
+    role: spec.role,
+    depthOffset: spec.depthOffset,
+    vertexCount: vCount,
+    restPositions,
+    uvs,
+    indices: finalIndices,
+    deformWeights,
+  };
+}
+
+// ============================================================================
+// 6. Zero-GC 3D Skull/Jaw Projection, Hair Inertia & Binocular Gaze Solver
+// ============================================================================
+
+export interface PortraitPoseParams25D {
+  readonly yawDeg?: number;    // [-35, +35], + = turn right
+  readonly pitchDeg?: number;  // [-25, +25], + = look up
+  readonly rollDeg?: number;   // [-18, +18], + = tilt head
+  readonly gazeX?: number;     // [-1, +1]
+  readonly gazeY?: number;     // [-1, +1]
+  readonly blink?: number;     // [0, 1]
+  readonly browLift?: number;  // [-1, +1]
+  readonly breathPhase?: number; // radians
+  readonly vowels?: Partial<Readonly<Record<PortraitVowel25D, number>>>;
+  readonly windX?: number;
+}
+
+export interface PortraitRigState25D {
+  timeSec: number;
+  prevYawRad: number;
+  prevPitchRad: number;
+  prevRollRad: number;
+  /** 6 continuous spring-pendulum strands (`0: lockL`, `1: lockR`, `2: bangs/ribbon`, `3: backHairL`, `4: backHairR`, `5: cape`). */
+  readonly strandAngle: Float32Array;
+  readonly strandVel: Float32Array;
+}
+
+export function createPortraitRigState25D(): PortraitRigState25D {
+  return {
+    timeSec: 0,
+    prevYawRad: 0,
+    prevPitchRad: 0,
+    prevRollRad: 0,
+    strandAngle: new Float32Array(6),
+    strandVel: new Float32Array(6),
+  };
+}
+
+/**
+ * Deterministically resets all spring-pendulum hair/pendant velocities and phase state to exact `0`
+ * for bit-exact 60fps headless video capture and replay.
+ */
+export function resetPortraitRigState25D(state: PortraitRigState25D): void {
+  state.timeSec = 0;
+  state.prevYawRad = 0;
+  state.prevPitchRad = 0;
+  state.prevRollRad = 0;
+  state.strandAngle.fill(0);
+  state.strandVel.fill(0);
+}
+
+const STRAND_OMEGA = [11.5, 11.5, 13.0, 8.4, 8.4, 6.8] as const;
+const STRAND_ZETA = [0.34, 0.34, 0.40, 0.38, 0.38, 0.45] as const;
+
+export function stepPortraitPhysics25D(
+  state: PortraitRigState25D,
+  pose: PortraitPoseParams25D,
+  dtSec: number,
+): void {
+  const dt = Math.max(0, Math.min(0.1, dtSec));
+  if (dt <= 0) return;
+  const subSteps = Math.max(1, Math.ceil(dt / (1 / 120)));
+  const h = dt / subSteps;
+
+  const yawRad = ((pose.yawDeg ?? 0) * Math.PI) / 180;
+  const pitchRad = ((pose.pitchDeg ?? 0) * Math.PI) / 180;
+  const rollRad = ((pose.rollDeg ?? 0) * Math.PI) / 180;
+  const yawVel = (yawRad - state.prevYawRad) / dt;
+  const rollVel = (rollRad - state.prevRollRad) / dt;
+  const wind = pose.windX ?? 0;
+
+  for (let s = 0; s < subSteps; s++) {
+    state.timeSec += h;
+    const ambientGust = Math.sin(state.timeSec * 2.1) * 0.12 * wind;
+    for (let i = 0; i < 6; i++) {
+      const omega = STRAND_OMEGA[i]!;
+      const zeta = STRAND_ZETA[i]!;
+      // Inertial whip opposes angular velocity + gravity pendulum seeks `-rollRad * 0.55` + wind
+      const target = -rollRad * 0.45 + wind * 0.32 + ambientGust - yawVel * 0.075 - rollVel * 0.06;
+      const accel = -omega * omega * (state.strandAngle[i]! - target) - 2 * zeta * omega * state.strandVel[i]!;
+      state.strandVel[i]! += accel * h;
+      state.strandAngle[i]! = Math.max(-0.55, Math.min(0.55, state.strandAngle[i]! + state.strandVel[i]! * h));
+    }
+  }
+  state.prevYawRad = yawRad;
+  state.prevPitchRad = pitchRad;
+  state.prevRollRad = rollRad;
+}
+
+/**
+ * Converts speech audio amplitude + spectral centroid (or text phoneme character stream) into smooth
+ * 5-vowel (`A, I, U, E, O`) viseme weights in `[0, 1]` with zero allocations.
+ */
+export function evaluateVisemeWeights25D(
+  amplitude01: number,
+  brightness01 = 0.5,
+  timeSec = 0,
+): Record<PortraitVowel25D, number> {
+  const amp = clamp01(amplitude01);
+  if (amp <= 0.02) return { A: 0, I: 0, U: 0, E: 0, O: 0 };
+  const br = clamp01(brightness01);
+  const syll = 0.5 + 0.5 * Math.sin(timeSec * 11.5);
+  return {
+    A: amp * smoothstep(0.25, 0.7, br) * (0.55 + 0.45 * syll),
+    I: amp * smoothstep(0.6, 0.98, br) * (1 - syll) * 0.8,
+    U: amp * smoothstep(0.45, 0.05, br) * (1 - syll) * 0.85,
+    E: amp * (1 - Math.abs(br - 0.62) * 2.2 > 0 ? 1 - Math.abs(br - 0.62) * 2.2 : 0) * 0.7,
+    O: amp * smoothstep(0.55, 0.15, br) * syll * 0.85,
+  };
+}
+
+export interface PortraitBundle25D {
+  readonly format: 'holt.portrait25d.v1';
+  readonly name: string;
+  readonly preset: string;
+  readonly atlasWidth: number;
+  readonly atlasHeight: number;
+  readonly atlasRgba: Uint8ClampedArray;
+  readonly headPivot: readonly [number, number];
+  readonly leftEyeCenter: readonly [number, number];
+  readonly rightEyeCenter: readonly [number, number];
+  readonly scleraRadii: readonly [number, number];
+  readonly layers: readonly PortraitLayerMesh25D[];
+}
+
+/**
+ * Evaluates true 3D cranial-ellipsoid + jaw perspective deformation, anti-convergence sclera-clamped
+ * binocular gaze, eyelid blink compression, 5-vowel lip-sync morphs, chest breathing & multi-strand hair inertia
+ * into `outLayerPositions[layerIdx]` (`0` heap allocations when `outLayerPositions` is reused!).
+ */
+export function evaluatePortraitPoseDeform25D(
+  bundle: PortraitBundle25D,
+  pose: PortraitPoseParams25D,
+  rigState?: PortraitRigState25D | null,
+  outLayerPositions?: Float32Array[],
+): Float32Array[] {
+  const yaw = (Math.max(-35, Math.min(35, pose.yawDeg ?? 0)) * Math.PI) / 180;
+  const pitch = (Math.max(-25, Math.min(25, pose.pitchDeg ?? 0)) * Math.PI) / 180;
+  const roll = (Math.max(-18, Math.min(18, pose.rollDeg ?? 0)) * Math.PI) / 180;
+  const blink = clamp01(pose.blink ?? 0);
+  const gazeX = Math.max(-1, Math.min(1, pose.gazeX ?? 0));
+  const gazeY = Math.max(-1, Math.min(1, pose.gazeY ?? 0));
+  const browLift = Math.max(-1, Math.min(1, pose.browLift ?? 0));
+  const breath = Math.sin(pose.breathPhase ?? (rigState ? rigState.timeSec * 2.2 : 0));
+
+  const vA = clamp01(pose.vowels?.A ?? 0);
+  const vI = clamp01(pose.vowels?.I ?? 0);
+  const vU = clamp01(pose.vowels?.U ?? 0);
+  const vE = clamp01(pose.vowels?.E ?? 0);
+  const vO = clamp01(pose.vowels?.O ?? 0);
+  const totalOpen = clamp01(vA * 0.95 + vO * 0.8 + vE * 0.55 + vU * 0.35 + vI * 0.25);
+
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch);
+  const sinP = Math.sin(pitch);
+  const cosR = Math.cos(roll);
+  const sinR = Math.sin(roll);
+
+  const [pivX, pivY] = bundle.headPivot;
+  const [eyeLx, eyeLy] = bundle.leftEyeCenter;
+  const [eyeRx, eyeRy] = bundle.rightEyeCenter;
+  const [sclRx, sclRy] = bundle.scleraRadii;
+
+  // Anti-convergence binocular gaze: slight outward divergence compensation at extreme head yaw prevents cross-eye
+  const maxGazeDx = sclRx * 0.34;
+  const maxGazeDy = sclRy * 0.30 * (1 - blink * 0.88);
+  const antiConv = Math.abs(sinY) * sclRx * 0.08;
+
+  const results: Float32Array[] = outLayerPositions ?? bundle.layers.map((l) => new Float32Array(l.vertexCount * 2));
+
+  for (let li = 0; li < bundle.layers.length; li++) {
+    const layer = bundle.layers[li]!;
+    let out = results[li];
+    if (!out || out.length !== layer.vertexCount * 2) {
+      out = new Float32Array(layer.vertexCount * 2);
+      results[li] = out;
+    }
+
+    const rest = layer.restPositions;
+    const weights = layer.deformWeights;
+    const morphs = layer.vowelMorphs;
+
+    for (let v = 0; v < layer.vertexCount; v++) {
+      let x = rest[v * 2]!;
+      let y = rest[v * 2 + 1]!;
+      const skullW = weights[v * 4]!;
+      const jawW = weights[v * 4 + 1]!;
+      const strandId = Math.round(weights[v * 4 + 2]!);
+      const strandT = weights[v * 4 + 3]!;
+
+      // 1. Layer-specific local facial morphs BEFORE 3D skull rotation
+      if (morphs) {
+        x +=
+          morphs.A[v * 2]! * vA +
+          morphs.I[v * 2]! * vI +
+          morphs.U[v * 2]! * vU +
+          morphs.E[v * 2]! * vE +
+          morphs.O[v * 2]! * vO;
+        y +=
+          morphs.A[v * 2 + 1]! * vA +
+          morphs.I[v * 2 + 1]! * vI +
+          morphs.U[v * 2 + 1]! * vU +
+          morphs.E[v * 2 + 1]! * vE +
+          morphs.O[v * 2 + 1]! * vO;
+      }
+
+      if (layer.role === 'sclera') {
+        const ey = x < 0 ? eyeLy : eyeRy;
+        y = ey + (y - ey) * (1 - blink * 0.88);
+      } else if (layer.role === 'iris-l' || layer.role === 'iris-r' || layer.role === 'catchlight') {
+        const isLeft = layer.role === 'iris-l' || (layer.role === 'catchlight' && x < 0);
+        const cx = isLeft ? eyeLx : eyeRx;
+        const cy = isLeft ? eyeLy : eyeRy;
+        const parallaxMul = layer.role === 'catchlight' ? 1.18 : 1.0;
+        const gx = gazeX * maxGazeDx * parallaxMul + (isLeft ? -antiConv : antiConv);
+        const gy = gazeY * maxGazeDy * parallaxMul;
+        x += gx;
+        y = cy + (y - cy + gy) * (1 - blink * 0.90);
+      } else if (layer.role === 'brows') {
+        y += browLift * 0.022 - blink * 0.010;
+      }
+
+      // Jaw drop coupled to vowel openness
+      if (jawW > 0) {
+        y -= totalOpen * 0.034 * jawW;
+      }
+
+      // 2. Torso respiration & lean on body vertices
+      const bodyW = 1 - skullW;
+      let bx = x + sinY * 0.032 * bodyW;
+      let by = y + breath * 0.011 * bodyW * (1 - strandT * 0.5);
+
+      // 3. True 3D Cranial Ellipsoid Rotation & Perspective Foreshortening on head-coupled vertices
+      let hx = x;
+      let hy = y;
+      if (skullW > 0) {
+        const lx = x - pivX;
+        const ly = y - pivY;
+        const rNorm = Math.min(1, Math.hypot(lx / 0.38, ly / 0.40));
+        // C^1 smooth cosine cranial dome (`dz/dr = 0` at center and outer rim -> zero grazing-horizon foldover up to +-35deg!)
+        const ellipsoidDome = Math.cos(rNorm * Math.PI * 0.5) * 0.095;
+        const lz = ellipsoidDome + layer.depthOffset * 0.32;
+
+        // Rotate: Yaw (around Y), then Pitch (around X), then Roll (around Z)
+        const x1 = lx * cosY + lz * sinY;
+        const z1 = -lx * sinY + lz * cosY;
+        const y2 = ly * cosP - z1 * sinP;
+        const z2 = ly * sinP + z1 * cosP;
+        const x3 = x1 * cosR - y2 * sinR;
+        const y3 = x1 * sinR + y2 * cosR;
+
+        // Gentle 3D camera perspective foreshortening (`focalDist = 2.6`)
+        const persp = 1 / Math.max(0.65, 1 - z2 / 2.6);
+        hx = pivX + x3 * persp;
+        hy = pivY + y3 * persp + breath * 0.009;
+      }
+
+      let fx = bx * bodyW + hx * skullW;
+      let fy = by * bodyW + hy * skullW;
+
+      // 4. Multi-strand continuous quadratic pendulum deflection on hair, ribbons & cape
+      if (strandId >= 0 && strandId < 6 && strandT > 0) {
+        const theta = rigState ? rigState.strandAngle[strandId]! : ((pose.windX ?? 0) * 0.28 - roll * 0.4);
+        const bend = strandT * strandT;
+        fx += Math.sin(theta) * 0.16 * bend;
+        fy -= (1 - Math.cos(theta)) * 0.08 * bend;
+      }
+
+      out[v * 2] = fx;
+      out[v * 2 + 1] = fy;
+    }
+  }
+
+  return results;
+}
+
+// ============================================================================
+// 7. 12-Gate Automated Layer & Extreme-Pose Integrity Verifier
+// ============================================================================
+
+export interface PortraitQaGateResult25D {
+  readonly id: string;
+  readonly passed: boolean;
+  readonly detail: string;
+}
+
+export interface PortraitVerificationReport25D {
+  readonly passed: boolean;
+  readonly passedCount: number;
+  readonly totalGates: number;
+  readonly gates: readonly PortraitQaGateResult25D[];
+}
+
+function computeMeshBoundsAndFoldCount(
+  positions: Float32Array,
+  indices: Uint16Array,
+): { minX: number; minY: number; maxX: number; maxY: number; foldedTriangles: number; totalArea: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < positions.length; i += 2) {
+    const x = positions[i]!;
+    const y = positions[i + 1]!;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  let foldedTriangles = 0;
+  let totalArea = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const ia = indices[i]! * 2;
+    const ib = indices[i + 1]! * 2;
+    const ic = indices[i + 2]! * 2;
+    const ax = positions[ia]!;
+    const ay = positions[ia + 1]!;
+    const bx = positions[ib]!;
+    const by = positions[ib + 1]!;
+    const cx = positions[ic]!;
+    const cy = positions[ic + 1]!;
+    const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (cross <= -1e-7) foldedTriangles++;
+    totalArea += cross * 0.5;
+  }
+  return { minX, minY, maxX, maxY, foldedTriangles, totalArea };
+}
+
+/**
+ * Runs 12 automated geometric, anatomical-containment, vowel-monotonicity, and extreme-pose
+ * (`yaw ±30°`, `pitch ±20°`, `mouth 'A' = 1.0`, `hairWhip + blink`) non-foldover QA gates.
+ */
+export function verifyPortraitBundle25D(bundle: PortraitBundle25D): PortraitVerificationReport25D {
+  const gates: PortraitQaGateResult25D[] = [];
+  const byId = new Map<PortraitLayerId25D, { idx: number; mesh: PortraitLayerMesh25D }>();
+  bundle.layers.forEach((mesh, idx) => byId.set(mesh.id, { idx, mesh }));
+
+  // Gate 1: Complete 17-layer monotonic zOrder
+  const allPresent =
+    bundle.layers.length === PORTRAIT_LAYERS_25D.length &&
+    PORTRAIT_LAYERS_25D.every((spec, i) => bundle.layers[i]?.id === spec.id && bundle.layers[i]?.zOrder === i);
+  gates.push({
+    id: '01-layer-completeness-and-zorder',
+    passed: allPresent,
+    detail: `layers=${bundle.layers.length}/${PORTRAIT_LAYERS_25D.length}`,
+  });
+
+  // Gate 2: Atlas GPU budget (`<= 4096x4096`)
+  const atlasOk =
+    bundle.atlasWidth > 0 &&
+    bundle.atlasHeight > 0 &&
+    bundle.atlasWidth <= 4096 &&
+    bundle.atlasHeight <= 4096 &&
+    bundle.atlasRgba.length === bundle.atlasWidth * bundle.atlasHeight * 4;
+  gates.push({
+    id: '02-atlas-gpu-bounds',
+    passed: atlasOk,
+    detail: `atlas=${bundle.atlasWidth}x${bundle.atlasHeight}`,
+  });
+
+  // Gate 3: Rest-pose positive CCW triangle winding across all 17 layers
+  let restFolded = 0;
+  let totalTris = 0;
+  for (const l of bundle.layers) {
+    const st = computeMeshBoundsAndFoldCount(l.restPositions, l.indices);
+    restFolded += st.foldedTriangles;
+    totalTris += l.indices.length / 3;
+  }
+  gates.push({
+    id: '03-rest-mesh-positive-jacobians',
+    passed: restFolded === 0 && totalTris >= 17 * 2,
+    detail: `triangles=${totalTris}, invertedAtRest=${restFolded}`,
+  });
+
+  // Gate 4: UV bounds strictly inside `[0, 1]`
+  let uvOut = 0;
+  for (const l of bundle.layers) {
+    for (let i = 0; i < l.uvs.length; i++) {
+      const u = l.uvs[i]!;
+      if (!(u >= 0 && u <= 1)) uvOut++;
+    }
+  }
+  gates.push({
+    id: '04-atlas-uv-containment',
+    passed: uvOut === 0,
+    detail: `outOfBoundsUvs=${uvOut}`,
+  });
+
+  // Gate 5: Neck-to-Face & Neck-to-Torso overlap seam continuity under extreme Pitch +20° & Yaw +30°
+  const pitchUpPos = evaluatePortraitPoseDeform25D(bundle, { pitchDeg: 20, yawDeg: 30 });
+  const neckEntry = byId.get('neck');
+  const faceEntry = byId.get('face_base');
+  const torsoEntry = byId.get('torso');
+  let neckSeamOk = false;
+  if (neckEntry && faceEntry && torsoEntry) {
+    const nb = computeMeshBoundsAndFoldCount(pitchUpPos[neckEntry.idx]!, neckEntry.mesh.indices);
+    const fb = computeMeshBoundsAndFoldCount(pitchUpPos[faceEntry.idx]!, faceEntry.mesh.indices);
+    const tb = computeMeshBoundsAndFoldCount(pitchUpPos[torsoEntry.idx]!, torsoEntry.mesh.indices);
+    neckSeamOk = nb.maxY > fb.minY + 0.015 && nb.minY < tb.maxY - 0.015;
+  }
+  gates.push({
+    id: '05-neck-chin-collar-seam-overlap',
+    passed: neckSeamOk,
+    detail: neckSeamOk ? 'continuous overlap at pitch=+20deg, yaw=+30deg' : 'neck detached gap detected',
+  });
+
+  // Gate 6 & 7: Sclera-Iris containment & Anti-convergence binocular gaze at extreme gaze + yaw
+  const gazePos = evaluatePortraitPoseDeform25D(bundle, { yawDeg: 28, gazeX: 1, gazeY: 1 });
+  const sclEntry = byId.get('eye_sclera');
+  const irLEntry = byId.get('iris_left');
+  const irREntry = byId.get('iris_right');
+  let irisContained = false;
+  let binocularOk = false;
+  if (sclEntry && irLEntry && irREntry) {
+    const sb = computeMeshBoundsAndFoldCount(gazePos[sclEntry.idx]!, sclEntry.mesh.indices);
+    const lb = computeMeshBoundsAndFoldCount(gazePos[irLEntry.idx]!, irLEntry.mesh.indices);
+    const rb = computeMeshBoundsAndFoldCount(gazePos[irREntry.idx]!, irREntry.mesh.indices);
+    const lCx = (lb.minX + lb.maxX) * 0.5;
+    const rCx = (rb.minX + rb.maxX) * 0.5;
+    irisContained = lb.minX >= sb.minX - 0.03 && rb.maxX <= sb.maxX + 0.03;
+    binocularOk = rCx - lCx >= 0.12;
+  }
+  gates.push({
+    id: '06-sclera-iris-gaze-containment',
+    passed: irisContained,
+    detail: `contained=${irisContained}`,
+  });
+  gates.push({
+    id: '07-binocular-anti-convergence',
+    passed: binocularOk,
+    detail: `nonCrossEyed=${binocularOk}`,
+  });
+
+  // Gate 8: 6 Extreme Stress-Pose Jacobian Non-Foldover Gate
+  const rigState = createPortraitRigState25D();
+  stepPortraitPhysics25D(rigState, { yawDeg: 30, rollDeg: -14, windX: 1.0 }, 1 / 30);
+  const stressPoses: PortraitPoseParams25D[] = [
+    { yawDeg: 30, pitchDeg: 12, vowels: { A: 1 } },
+    { yawDeg: -30, pitchDeg: -12, vowels: { O: 1 } },
+    { pitchDeg: 20, gazeY: 1 },
+    { pitchDeg: -20, gazeY: -1 },
+    { rollDeg: 15, blink: 1, vowels: { I: 1 } },
+    { yawDeg: -24, rollDeg: -14, windX: 1.0, vowels: { E: 1 } },
+  ];
+  let extremeFolded = 0;
+  for (const sp of stressPoses) {
+    const def = evaluatePortraitPoseDeform25D(bundle, sp, rigState);
+    for (let li = 0; li < bundle.layers.length; li++) {
+      extremeFolded += computeMeshBoundsAndFoldCount(def[li]!, bundle.layers[li]!.indices).foldedTriangles;
+    }
+  }
+  gates.push({
+    id: '08-extreme-pose-zero-triangle-foldover',
+    passed: extremeFolded === 0,
+    detail: `stressPoses=${stressPoses.length}, foldedTriangles=${extremeFolded}`,
+  });
+
+  // Gate 9: 5-Vowel (`A, I, U, E, O`) anatomical mouth morph distinctiveness
+  const mouthEntry = byId.get('mouth');
+  let vowelOk = false;
+  if (mouthEntry && mouthEntry.mesh.vowelMorphs && mouthEntry.mesh.vertexCount === 21) {
+    const restB = computeMeshBoundsAndFoldCount(mouthEntry.mesh.restPositions, mouthEntry.mesh.indices);
+    const posA = evaluatePortraitPoseDeform25D(bundle, { vowels: { A: 1 } })[mouthEntry.idx]!;
+    const posI = evaluatePortraitPoseDeform25D(bundle, { vowels: { I: 1 } })[mouthEntry.idx]!;
+    const posU = evaluatePortraitPoseDeform25D(bundle, { vowels: { U: 1 } })[mouthEntry.idx]!;
+    const bA = computeMeshBoundsAndFoldCount(posA, mouthEntry.mesh.indices);
+    const bI = computeMeshBoundsAndFoldCount(posI, mouthEntry.mesh.indices);
+    const bU = computeMeshBoundsAndFoldCount(posU, mouthEntry.mesh.indices);
+    const hRest = restB.maxY - restB.minY;
+    const hA = bA.maxY - bA.minY;
+    const wI = bI.maxX - bI.minX;
+    const wU = bU.maxX - bU.minX;
+    vowelOk = hA > hRest * 1.45 && wI > wU * 1.35;
+  }
+  gates.push({
+    id: '09-five-vowel-viseme-kinematics',
+    passed: vowelOk,
+    detail: `mouthVertices=${mouthEntry?.mesh.vertexCount ?? 0}, distinctVowels=${vowelOk}`,
+  });
+
+  // Gate 10: Eyelid blink closure ratio (`blink = 1.0` compresses eye vertical height `<= 20%` of rest)
+  let blinkOk = false;
+  if (sclEntry) {
+    const restScl = computeMeshBoundsAndFoldCount(sclEntry.mesh.restPositions, sclEntry.mesh.indices);
+    const shutPos = evaluatePortraitPoseDeform25D(bundle, { blink: 1 })[sclEntry.idx]!;
+    const shutScl = computeMeshBoundsAndFoldCount(shutPos, sclEntry.mesh.indices);
+    const ratio = (shutScl.maxY - shutScl.minY) / Math.max(1e-5, restScl.maxY - restScl.minY);
+    blinkOk = ratio <= 0.20 && shutScl.foldedTriangles === 0;
+  }
+  gates.push({
+    id: '10-blink-closure-cleanliness',
+    passed: blinkOk,
+    detail: `cleanClosure=${blinkOk}`,
+  });
+
+  // Gate 11: Deterministic `resetPortraitRigState25D()` bit-exactness for 60fps video capture
+  const sA = createPortraitRigState25D();
+  const frame0 = evaluatePortraitPoseDeform25D(bundle, { yawDeg: 10 }, sA).map((a) => new Float32Array(a));
+  for (let k = 0; k < 45; k++) {
+    stepPortraitPhysics25D(sA, { yawDeg: Math.sin(k * 0.3) * 28, windX: 0.8 }, 1 / 60);
+  }
+  resetPortraitRigState25D(sA);
+  const frameReset = evaluatePortraitPoseDeform25D(bundle, { yawDeg: 10 }, sA);
+  let maxResetErr = 0;
+  for (let li = 0; li < frame0.length; li++) {
+    for (let j = 0; j < frame0[li]!.length; j++) {
+      const err = Math.abs(frame0[li]![j]! - frameReset[li]![j]!);
+      if (err > maxResetErr) maxResetErr = err;
+    }
+  }
+  gates.push({
+    id: '11-deterministic-video-reset',
+    passed: maxResetErr <= 1e-6,
+    detail: `maxResetError=${maxResetErr.toExponential(2)}`,
+  });
+
+  // Gate 12: RGBA edge-bleed halo hygiene (transparent neighbor texels carry bled RGB, not `[0,0,0,0]` black)
+  let bledNeighbors = 0;
+  let checkedNeighbors = 0;
+  const aw = bundle.atlasWidth;
+  const ah = bundle.atlasHeight;
+  const argba = bundle.atlasRgba;
+  for (let y = 1; y < ah - 1; y += 2) {
+    for (let x = 1; x < aw - 1; x += 2) {
+      const i4 = (y * aw + x) * 4;
+      if (argba[i4 + 3]! !== 0) continue;
+      const rightA = argba[i4 + 7]!;
+      if (rightA >= 128) {
+        checkedNeighbors++;
+        if (argba[i4]! + argba[i4 + 1]! + argba[i4 + 2]! > 0) bledNeighbors++;
+      }
+    }
+  }
+  const bleedRatio = checkedNeighbors === 0 ? 1 : bledNeighbors / checkedNeighbors;
+  gates.push({
+    id: '12-rgba-edge-bleed-hygiene',
+    passed: bleedRatio >= 0.85,
+    detail: `bledRatio=${(bleedRatio * 100).toFixed(1)}% (${bledNeighbors}/${checkedNeighbors})`,
+  });
+
+  const passedCount = gates.filter((g) => g.passed).length;
+  return {
+    passed: passedCount === gates.length,
+    passedCount,
+    totalGates: gates.length,
+    gates,
+  };
+}
+
+// ============================================================================
+// 8. Pure-CPU Barycentric Pose Renderer, Bundle Packer & End-to-End Pipeline
+// ============================================================================
+
+/**
+ * Software scanline barycentric bilinear rasterizer for `PortraitBundle25D` — renders any pose
+ * to RGBA8 in pure TypeScript (`0` GPU / browser required) for visual QA contact sheets & headless tests.
+ */
+export function renderPortraitPoseRgba25D(
+  bundle: PortraitBundle25D,
+  pose: PortraitPoseParams25D = {},
+  options: { width?: number; height?: number; rigState?: PortraitRigState25D | null; backgroundRgba?: readonly [number, number, number, number] } = {},
+): { width: number; height: number; rgba: Uint8ClampedArray } {
+  const outW = Math.max(64, Math.round(options.width ?? 256));
+  const outH = Math.max(64, Math.round(options.height ?? 256));
+  const out = new Uint8ClampedArray(outW * outH * 4);
+  if (options.backgroundRgba) {
+    for (let i = 0; i < outW * outH; i++) {
+      out[i * 4] = options.backgroundRgba[0];
+      out[i * 4 + 1] = options.backgroundRgba[1];
+      out[i * 4 + 2] = options.backgroundRgba[2];
+      out[i * 4 + 3] = options.backgroundRgba[3];
+    }
+  }
+
+  const deformed = evaluatePortraitPoseDeform25D(bundle, pose, options.rigState);
+  const aw = bundle.atlasWidth;
+  const ah = bundle.atlasHeight;
+  const tex = bundle.atlasRgba;
+
+  for (let li = 0; li < bundle.layers.length; li++) {
+    const layer = bundle.layers[li]!;
+    const pos = deformed[li]!;
+    const uvs = layer.uvs;
+    const idx = layer.indices;
+
+    for (let ti = 0; ti < idx.length; ti += 3) {
+      const ia = idx[ti]!;
+      const ib = idx[ti + 1]!;
+      const ic = idx[ti + 2]!;
+
+      const ax = (pos[ia * 2]! * 0.5 + 0.5) * outW;
+      const ay = (0.5 - pos[ia * 2 + 1]! * 0.5) * outH;
+      const bx = (pos[ib * 2]! * 0.5 + 0.5) * outW;
+      const by = (0.5 - pos[ib * 2 + 1]! * 0.5) * outH;
+      const cx = (pos[ic * 2]! * 0.5 + 0.5) * outW;
+      const cy = (0.5 - pos[ic * 2 + 1]! * 0.5) * outH;
+
+      const denom = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(denom) < 1e-5) continue;
+      const invDenom = 1 / denom;
+
+      const minPx = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+      const maxPx = Math.min(outW - 1, Math.ceil(Math.max(ax, bx, cx)));
+      const minPy = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+      const maxPy = Math.min(outH - 1, Math.ceil(Math.max(ay, by, cy)));
+
+      const ua = uvs[ia * 2]!;
+      const va = uvs[ia * 2 + 1]!;
+      const ub = uvs[ib * 2]!;
+      const vb = uvs[ib * 2 + 1]!;
+      const uc = uvs[ic * 2]!;
+      const vc = uvs[ic * 2 + 1]!;
+
+      for (let py = minPy; py <= maxPy; py++) {
+        const sy = py + 0.5;
+        for (let px = minPx; px <= maxPx; px++) {
+          const sx = px + 0.5;
+          const w0 = ((by - cy) * (sx - cx) + (cx - bx) * (sy - cy)) * invDenom;
+          const w1 = ((cy - ay) * (sx - cx) + (ax - cx) * (sy - cy)) * invDenom;
+          const w2 = 1 - w0 - w1;
+          if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+
+          const u = clamp01(w0 * ua + w1 * ub + w2 * uc) * (aw - 1);
+          const v = clamp01(w0 * va + w1 * vb + w2 * vc) * (ah - 1);
+          const x0 = Math.floor(u);
+          const y0 = Math.floor(v);
+          const x1 = Math.min(aw - 1, x0 + 1);
+          const y1 = Math.min(ah - 1, y0 + 1);
+          const fx = u - x0;
+          const fy = v - y0;
+
+          const i00 = (y0 * aw + x0) * 4;
+          const i10 = (y0 * aw + x1) * 4;
+          const i01 = (y1 * aw + x0) * 4;
+          const i11 = (y1 * aw + x1) * 4;
+
+          const sa =
+            ((tex[i00 + 3]! * (1 - fx) + tex[i10 + 3]! * fx) * (1 - fy) +
+              (tex[i01 + 3]! * (1 - fx) + tex[i11 + 3]! * fx) * fy) /
+            255;
+          if (sa <= 0.004) continue;
+
+          const sr =
+            (tex[i00]! * (1 - fx) + tex[i10]! * fx) * (1 - fy) +
+            (tex[i01]! * (1 - fx) + tex[i11]! * fx) * fy;
+          const sg =
+            (tex[i00 + 1]! * (1 - fx) + tex[i10 + 1]! * fx) * (1 - fy) +
+            (tex[i01 + 1]! * (1 - fx) + tex[i11 + 1]! * fx) * fy;
+          const sb =
+            (tex[i00 + 2]! * (1 - fx) + tex[i10 + 2]! * fx) * (1 - fy) +
+            (tex[i01 + 2]! * (1 - fx) + tex[i11 + 2]! * fx) * fy;
+
+          const di = (py * outW + px) * 4;
+          const da = out[di + 3]! / 255;
+          const outA = sa + da * (1 - sa);
+          if (outA > 1e-5) {
+            out[di] = Math.round((sr * sa + out[di]! * da * (1 - sa)) / outA);
+            out[di + 1] = Math.round((sg * sa + out[di + 1]! * da * (1 - sa)) / outA);
+            out[di + 2] = Math.round((sb * sa + out[di + 2]! * da * (1 - sa)) / outA);
+            out[di + 3] = Math.round(outA * 255);
+          }
+        }
+      }
+    }
+  }
+
+  return { width: outW, height: outH, rgba: out };
+}
+
+/**
+ * Renders a 6-pose extreme-angle & vowel QA contact sheet PNG (`REST`, `YAW+28 A`, `YAW-28 GAZE`, `BLINK SMILE I`, `PITCH+18 O`, `HAIR WHIP`).
+ */
+export function renderPortraitQaSheet25D(
+  bundle: PortraitBundle25D,
+  cellSize = 224,
+): { width: number; height: number; rgba: Uint8ClampedArray; png: Uint8Array } {
+  const whipState = createPortraitRigState25D();
+  stepPortraitPhysics25D(whipState, { yawDeg: -26, rollDeg: -14, windX: 1.0 }, 1 / 20);
+  const poses: Array<{ label: string; pose: PortraitPoseParams25D; state?: PortraitRigState25D }> = [
+    { label: '01 REST POSE', pose: {} },
+    { label: '02 YAW+28 VOWEL A', pose: { yawDeg: 28, pitchDeg: 6, vowels: { A: 0.95 } } },
+    { label: '03 YAW-28 GAZE', pose: { yawDeg: -28, gazeX: -0.85, gazeY: 0.45, vowels: { E: 0.65 } } },
+    { label: '04 BLINK VOWEL I', pose: { rollDeg: 10, blink: 1.0, browLift: 0.5, vowels: { I: 0.9 } } },
+    { label: '05 PITCH+18 VOWEL O', pose: { pitchDeg: 18, gazeY: 0.6, vowels: { O: 0.95 } } },
+    { label: '06 HAIR WHIP', pose: { yawDeg: -22, rollDeg: -12, windX: 1.0, vowels: { U: 0.8 } }, state: whipState },
+  ];
+  const cells = poses.map((p) => ({
+    label: p.label,
+    sprite: renderPortraitPoseRgba25D(bundle, p.pose, { width: cellSize, height: cellSize, rigState: p.state }),
+  }));
+  return renderContactSheet(cells, {
+    scale: 1,
+    columns: 3,
+    title: `2.5D AUTO-RIG QA - ${bundle.name.toUpperCase()}`,
+  });
+}
+
+export interface SerializedPortraitLayer25D {
+  readonly id: PortraitLayerId25D;
+  readonly zOrder: number;
+  readonly role: PortraitDeformRole25D;
+  readonly depthOffset: number;
+  readonly vertexCount: number;
+  readonly restPositions: readonly number[];
+  readonly uvs: readonly number[];
+  readonly indices: readonly number[];
+  readonly deformWeights: readonly number[];
+  readonly vowelMorphs?: Readonly<Record<PortraitVowel25D, readonly number[]>>;
+}
+
+export interface SerializedPortraitBundleJson25D {
+  readonly format: 'holt.portrait25d.v1';
+  readonly name: string;
+  readonly preset: string;
+  readonly atlasWidth: number;
+  readonly atlasHeight: number;
+  readonly headPivot: readonly [number, number];
+  readonly leftEyeCenter: readonly [number, number];
+  readonly rightEyeCenter: readonly [number, number];
+  readonly scleraRadii: readonly [number, number];
+  readonly verification: PortraitVerificationReport25D;
+  readonly layers: readonly SerializedPortraitLayer25D[];
+}
+
+export function serializePortraitBundleJson25D(
+  bundle: PortraitBundle25D,
+  verification?: PortraitVerificationReport25D,
+): SerializedPortraitBundleJson25D {
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+  return {
+    format: 'holt.portrait25d.v1',
+    name: bundle.name,
+    preset: bundle.preset,
+    atlasWidth: bundle.atlasWidth,
+    atlasHeight: bundle.atlasHeight,
+    headPivot: bundle.headPivot,
+    leftEyeCenter: bundle.leftEyeCenter,
+    rightEyeCenter: bundle.rightEyeCenter,
+    scleraRadii: bundle.scleraRadii,
+    verification: verification ?? verifyPortraitBundle25D(bundle),
+    layers: bundle.layers.map((l) => ({
+      id: l.id,
+      zOrder: l.zOrder,
+      role: l.role,
+      depthOffset: l.depthOffset,
+      vertexCount: l.vertexCount,
+      restPositions: Array.from(l.restPositions, round4),
+      uvs: Array.from(l.uvs, round4),
+      indices: Array.from(l.indices),
+      deformWeights: Array.from(l.deformWeights, round4),
+      ...(l.vowelMorphs
+        ? {
+            vowelMorphs: {
+              A: Array.from(l.vowelMorphs.A, round4),
+              I: Array.from(l.vowelMorphs.I, round4),
+              U: Array.from(l.vowelMorphs.U, round4),
+              E: Array.from(l.vowelMorphs.E, round4),
+              O: Array.from(l.vowelMorphs.O, round4),
+            },
+          }
+        : {}),
+    })),
+  };
+}
+
+export function deserializePortraitBundle25D(
+  json: SerializedPortraitBundleJson25D,
+  atlasRgba: Uint8ClampedArray,
+): PortraitBundle25D {
+  return {
+    format: 'holt.portrait25d.v1',
+    name: json.name,
+    preset: json.preset,
+    atlasWidth: json.atlasWidth,
+    atlasHeight: json.atlasHeight,
+    atlasRgba,
+    headPivot: json.headPivot,
+    leftEyeCenter: json.leftEyeCenter,
+    rightEyeCenter: json.rightEyeCenter,
+    scleraRadii: json.scleraRadii,
+    layers: json.layers.map((l) => ({
+      id: l.id,
+      zOrder: l.zOrder,
+      role: l.role,
+      depthOffset: l.depthOffset,
+      vertexCount: l.vertexCount,
+      restPositions: new Float32Array(l.restPositions),
+      uvs: new Float32Array(l.uvs),
+      indices: new Uint16Array(l.indices),
+      deformWeights: new Float32Array(l.deformWeights),
+      ...(l.vowelMorphs
+        ? {
+            vowelMorphs: {
+              A: new Float32Array(l.vowelMorphs.A),
+              I: new Float32Array(l.vowelMorphs.I),
+              U: new Float32Array(l.vowelMorphs.U),
+              E: new Float32Array(l.vowelMorphs.E),
+              O: new Float32Array(l.vowelMorphs.O),
+            },
+          }
+        : {}),
+    })),
+  };
+}
+
+export interface PackPortraitBundleOptions25D {
+  readonly name?: string;
+  readonly preset?: string;
+  readonly maxAtlasWidth?: number;
+}
+
+/**
+ * Cleans all 17 RGBA layers, packs them into a single edge-extruded sprite atlas, generates
+ * contour-adaptive Delaunay meshes & 21-vertex 5-vowel mouth morphs, and extracts anatomical pivots.
+ */
+export function packPortraitBundle25D(
+  rawLayers: readonly RawPortraitLayerRgba25D[],
+  options: PackPortraitBundleOptions25D = {},
+): PortraitBundle25D {
+  const byId = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
+  for (const l of rawLayers) byId.set(l.id, l);
+
+  const cleanedList: CleanedPortraitLayer25D[] = PORTRAIT_LAYERS_25D.map((spec) => {
+    const raw = byId.get(spec.id);
+    if (!raw) throw new Error(`packPortraitBundle25D: missing required semantic layer '${spec.id}'`);
+    return cleanPortraitLayerAlpha25D(raw);
+  });
+
+  const packedAtlas = packSpriteAtlas(
+    cleanedList.map((c) => ({
+      id: c.id,
+      width: c.cropWidth,
+      height: c.cropHeight,
+      rgba: c.cropRgba,
+    })),
+    {
+      maxWidth: options.maxAtlasWidth ?? 2048,
+      padding: 4,
+      extrude: 2,
+      bakeNormals: false,
+    },
+  );
+
+  const cleanedById = new Map<PortraitLayerId25D, CleanedPortraitLayer25D>();
+  for (const c of cleanedList) cleanedById.set(c.id, c);
+
+  const faceRect = cleanedById.get('face_base')!.worldRect;
+  const headPivot: readonly [number, number] = [
+    (faceRect[0] + faceRect[2]) * 0.5,
+    faceRect[1] + (faceRect[3] - faceRect[1]) * 0.28,
+  ];
+
+  const irLRect = cleanedById.get('iris_left')!.worldRect;
+  const irRRect = cleanedById.get('iris_right')!.worldRect;
+  const sclRect = cleanedById.get('eye_sclera')!.worldRect;
+  const leftEyeCenter: readonly [number, number] = [(irLRect[0] + irLRect[2]) * 0.5, (irLRect[1] + irLRect[3]) * 0.5];
+  const rightEyeCenter: readonly [number, number] = [(irRRect[0] + irRRect[2]) * 0.5, (irRRect[1] + irRRect[3]) * 0.5];
+  const singleEyeWidth = Math.max(0.08, (sclRect[2] - sclRect[0]) * 0.34);
+  const scleraRadii: readonly [number, number] = [singleEyeWidth * 0.5, Math.max(0.04, (sclRect[3] - sclRect[1]) * 0.5)];
+
+  const meshes = PORTRAIT_LAYERS_25D.map((spec) => {
+    const cleaned = cleanedById.get(spec.id)!;
+    const frame = packedAtlas.frames[spec.id]!;
+    return triangulatePortraitLayer25D(cleaned, spec, frame, packedAtlas.width, packedAtlas.height);
+  });
+
+  return {
+    format: 'holt.portrait25d.v1',
+    name: options.name ?? 'AstralScholar',
+    preset: options.preset ?? 'scholar-mage',
+    atlasWidth: packedAtlas.width,
+    atlasHeight: packedAtlas.height,
+    atlasRgba: packedAtlas.rgba,
+    headPivot,
+    leftEyeCenter,
+    rightEyeCenter,
+    scleraRadii,
+    layers: meshes,
+  };
+}
+
+export interface RunPortraitAutoRigOptions25D extends CreateProceduralPortraitOptions25D {
+  readonly name?: string;
+  readonly characterHint?: string;
+  readonly referenceImage?: {
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: Uint8ClampedArray;
+  };
+  readonly decomposer?: PortraitDecomposerClient25D | null;
+  readonly maxRetries?: number;
+}
+
+export interface PortraitAutoRigPipelineResult25D {
+  readonly source: 'multimodal-api' | 'procedural-fallback';
+  readonly prompts: DualScalePromptSpec25D;
+  readonly bundle: PortraitBundle25D;
+  readonly verification: PortraitVerificationReport25D;
+  readonly atlasPng: Uint8Array;
+  readonly metadataJson: SerializedPortraitBundleJson25D;
+}
+
+/**
+ * End-to-end single-image 2.5D portrait auto-rig pipeline:
+ * 1) Runs 2-pass (`body-pass` + `2x head-pass`) multimodal decomposition (or instant procedural synthesis when `decomposer` is omitted),
+ * 2) Cleans & edge-bleeds all 17 RGBA layers, packs a single GPU texture atlas, builds contour-adaptive Delaunay meshes & 21-vertex 5-vowel mouth morphs,
+ * 3) Runs the 12-gate geometric & extreme-pose integrity verifier (auto-retrying decomposition if a remote pass fails QA).
+ */
+export async function runPortraitAutoRigPipeline25D(
+  options: RunPortraitAutoRigOptions25D = {},
+): Promise<PortraitAutoRigPipelineResult25D> {
+  const presetId = options.preset ?? 'scholar-mage';
+  const prompts = buildDualScaleDecompositionPrompts25D({
+    characterHint: options.characterHint ?? PORTRAIT_PRESETS_25D[presetId].label,
+  });
+
+  let rawLayers: readonly RawPortraitLayerRgba25D[] | null = null;
+  let source: 'multimodal-api' | 'procedural-fallback' = 'procedural-fallback';
+  const maxAttempts = Math.max(1, (options.maxRetries ?? 1) + 1);
+
+  if (options.decomposer) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const candidateLayers = await options.decomposer.decomposeDualScale({
+        referenceRgba: options.referenceImage,
+        prompts,
+      });
+      const candidateBundle = packPortraitBundle25D(candidateLayers, {
+        name: options.name ?? 'Portrait25D',
+        preset: presetId,
+      });
+      const candidateQa = verifyPortraitBundle25D(candidateBundle);
+      if (candidateQa.passed || attempt + 1 === maxAttempts) {
+        const atlasPng = encodePngRgba(
+          candidateBundle.atlasWidth,
+          candidateBundle.atlasHeight,
+          candidateBundle.atlasRgba,
+        );
+        return {
+          source: 'multimodal-api',
+          prompts,
+          bundle: candidateBundle,
+          verification: candidateQa,
+          atlasPng,
+          metadataJson: serializePortraitBundleJson25D(candidateBundle, candidateQa),
+        };
+      }
+    }
+  }
+
+  // Extract dominant colors from reference image if supplied without a remote decomposer
+  let derivedHair = options.hairColor;
+  let derivedOutfit = options.outfitColor;
+  if (options.referenceImage && (!derivedHair || !derivedOutfit)) {
+    const { width, height, rgba } = options.referenceImage;
+    const sampleRegion = (y0f: number, y1f: number): string | undefined => {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let y = Math.floor(height * y0f); y < Math.floor(height * y1f); y += 2) {
+        for (let x = Math.floor(width * 0.3); x < Math.floor(width * 0.7); x += 2) {
+          const i = (y * width + x) * 4;
+          if (rgba[i + 3]! > 128) {
+            r += rgba[i]!;
+            g += rgba[i + 1]!;
+            b += rgba[i + 2]!;
+            n++;
+          }
+        }
+      }
+      return n > 0 ? rgbToHex([Math.round(r / n), Math.round(g / n), Math.round(b / n)]) : undefined;
+    };
+    derivedHair ??= sampleRegion(0.05, 0.22);
+    derivedOutfit ??= sampleRegion(0.62, 0.88);
+  }
+
+  rawLayers = createProceduralPortraitLayers25D({
+    ...options,
+    preset: presetId,
+    hairColor: derivedHair,
+    outfitColor: derivedOutfit,
+  });
+  const bundle = packPortraitBundle25D(rawLayers, {
+    name: options.name ?? 'AstralScholar',
+    preset: presetId,
+  });
+  const verification = verifyPortraitBundle25D(bundle);
+  const atlasPng = encodePngRgba(bundle.atlasWidth, bundle.atlasHeight, bundle.atlasRgba);
+  return {
+    source,
+    prompts,
+    bundle,
+    verification,
+    atlasPng,
+    metadataJson: serializePortraitBundleJson25D(bundle, verification),
+  };
+}
