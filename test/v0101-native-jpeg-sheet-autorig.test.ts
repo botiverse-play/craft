@@ -332,7 +332,7 @@ function buildCompositeChromaSheet(
 }
 
 test('v0.10.1 @holtjs/craft/portrait25d: pure-TS JPEG decoder (4:2:0 & 4:4:4) + chroma-key despill', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.10.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.10.2');
   const w = 64;
   const h = 48;
   const src = new Uint8ClampedArray(w * h * 4);
@@ -471,8 +471,8 @@ test('v0.10.1 craft rig-25d CLI: end-to-end native gemini-nano-banana-3 single-i
     assert.equal(summary.source, 'multimodal-api');
     assert.equal(summary.model, 'gemini-nano-banana-3');
     assert.equal(summary.qaPassed, true);
-    assert.equal(summary.qaGatesPassed, 12);
-    assert.equal(summary.qaGatesTotal, 12);
+    assert.equal(summary.qaGatesPassed, 13);
+    assert.equal(summary.qaGatesTotal, 13);
     assert.ok((mem.files.get('/out/ranger25d/atlas.png')?.byteLength ?? 0) > 1000);
     assert.ok((mem.files.get('/out/ranger25d/contact-sheet.png')?.byteLength ?? 0) > 2000);
   } finally {

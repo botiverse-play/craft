@@ -83,29 +83,46 @@ const turfHd = bakeHdDualGridSheet({ id: 'turf', tileSize: 64, baseColor: '#22c5
 const keeperPx = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.keeperBody, { dirs: 4 });
 ```
 
-## 4. Single-Image 17-Layer 2.5D Auto-Rig (`craft rig-25d` & `@holtjs/craft/portrait25d`)
+## 4. Single-Image 17-Layer 2.5D Auto-Rig & Zero-API Local Fine-Tuning (`craft rig-25d` & `@holtjs/craft/portrait25d`)
 
-Turn any single 2D character portrait (`PNG` or `JPEG`) into a 17-layer (`9` body + `8` zoomed `2×` head) deformable 2.5D character bundle (`atlas.png` + `portrait25d.json`) and 6-pose extreme-angle QA contact sheet (`contact-sheet.png`) using native Gemini `generateContent` image decomposition (`--model gemini-nano-banana-3`, default endpoint `https://generativelanguage.googleapis.com/v1beta`), or run offline procedural mode (`--preset` / `--offline`):
+Turn any single 2D character portrait (`PNG` or `JPEG`) into a 17-layer (`9` body + `8` zoomed `2×` head) deformable 2.5D character bundle (`atlas.png` + `portrait25d.json`), editable layer workspace (`layers/*.png` + `raw/*` + `rig-layout.json`), and `384×384` `2×`-supersampled 6-pose extreme-angle QA contact sheet (`contact-sheet.png`) using native Gemini `generateContent` image decomposition (`--model gemini-nano-banana-3`), with `13/13` automated QA gates (including Gate 13 rest-pose silhouette IoU vs reference portrait) and zero-API local fine-tuning:
 
 ```bash
-# Native Gemini generateContent decomposition (accepts PNG or JPEG input, decodes JPEG/PNG grid sheets & extracts chroma-key alpha automatically):
+# 1. Auto-rig from a single PNG or JPEG portrait (prefer --api-key-file, --api-key-env <VAR>, or --api-key-stdin over raw CLI tokens):
 npx @holtjs/craft rig-25d --help
 npx @holtjs/craft rig-25d \
-  --in ./portrait.png \
-  --api-key "<token>" \
+  --in ./portrait.jpg \
+  --api-key-file ./token.txt \
   --model gemini-nano-banana-3 \
   --name Hero \
   --out-dir ./assets/hero25d \
   --json
 
-# Or read the token from a file without placing it on argv:
+# 2. Zero-API instant local fine-tuning (< 0.5s, 0 network calls):
+#    Edit ./assets/hero25d/rig-layout.json or ./assets/hero25d/layers/<layer>.png, or pass --tweak directly:
 npx @holtjs/craft rig-25d \
-  --in ./portrait.jpg \
-  --api-key-file ./token.txt \
-  --model gemini-nano-banana-3 \
-  --out-dir ./assets/hero25d
+  --out-dir ./assets/hero25d \
+  --repack \
+  --tweak "collar_ribbon:dy=0.03,scale=1.12;back_hair:sy=0.90;cloak_back:visible=false"
 
-# Zero-network offline procedural character bundle:
+# 3. Zero-API local chroma re-keying & boundary despill tuning from cached raw/*-sheet.jpg (< 1s, 0 network calls):
+npx @holtjs/craft rig-25d \
+  --out-dir ./assets/hero25d \
+  --repack \
+  --rekey \
+  --despill 1.45 \
+  --chroma-tolerance 1.1 \
+  --alpha-trim 1.1
+
+# 4. Single-pass partial redo (re-runs ONLY body OR head pass, reusing the cached raw sheet for the other half):
+npx @holtjs/craft rig-25d \
+  --out-dir ./assets/hero25d \
+  --only-pass head \
+  --api-key-file ./token.txt \
+  --head-crop 0.18,0.04,0.82,0.54 \
+  --hint "bare oval face skin without side-hair or scarf"
+
+# 5. Zero-network offline procedural character bundle:
 npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./assets/lyra25d
 ```
 

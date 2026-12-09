@@ -12,6 +12,8 @@ const code = await runCraftCli(process.argv.slice(2), {
   mkdirp: (d) => fs.mkdirSync(d, { recursive: true }),
   joinPath: (...parts) => path.join(...parts),
   dirname: (p) => path.dirname(p),
+  getEnv: (k) => process.env[k],
+  readStdin: () => new Uint8Array(fs.readFileSync(0)),
 });
 if (code !== 0) {
   process.exitCode = code;

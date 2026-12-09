@@ -24,11 +24,24 @@ import {
   PORTRAIT_LAYERS_25D,
   PORTRAIT_PRESETS_25D,
   PORTRAIT_VOWELS_25D,
+  applyPortraitLayoutTweaks25D,
   createMultimodalPortraitDecomposer25D,
   decodeImageRgbaAsync25D,
+  decomposeCompositeSheetsToLayers25D,
+  encodeJpegRgba25D,
+  normalizeReferencePortrait25D,
+  packPortraitBundle25D,
+  parsePortraitLayerTweaks25D,
   renderPortraitQaSheet25D,
   runPortraitAutoRigPipeline25D,
+  serializePortraitBundleJson25D,
+  verifyPortraitBundle25D,
+  type ChromaKeyOptions25D,
+  type PortraitLayerId25D,
+  type PortraitLayerTweakSpec25D,
+  type PortraitLayoutFile25D,
   type PortraitPresetId25D,
+  type RawPortraitLayerRgba25D,
 } from './portrait25d.ts';
 import {
   PIXEL_FANTASY_PRESETS,
@@ -39,7 +52,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.10.1';
+export const CRAFT_CLI_VERSION = '0.10.2';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -49,6 +62,8 @@ export interface CraftCliIo {
   mkdirp(dirPath: string): void | Promise<void>;
   joinPath(...segments: string[]): string;
   dirname(filePath: string): string;
+  getEnv?(varName: string): string | undefined;
+  readStdin?(): Uint8Array | Promise<Uint8Array>;
 }
 
 export interface ParsedCraftCliArgs {
@@ -70,15 +85,25 @@ export function parseCraftCliArgs(argv: readonly string[]): ParsedCraftCliArgs {
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=');
       if (eq > 2) {
-        flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+        const rawKey = arg.slice(2, eq);
+        const rawVal = arg.slice(eq + 1);
+        if (rawKey.startsWith('no-') && rawKey.length > 3) {
+          flags[rawKey.slice(3)] = rawVal === 'false' || rawVal === '0';
+        } else {
+          flags[rawKey] = rawVal;
+        }
       } else {
         const key = arg.slice(2);
-        const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('-')) {
-          flags[key] = next;
-          i++;
+        if (key.startsWith('no-') && key.length > 3) {
+          flags[key.slice(3)] = false;
         } else {
-          flags[key] = true;
+          const next = argv[i + 1];
+          if (next !== undefined && !next.startsWith('-')) {
+            flags[key] = next;
+            i++;
+          } else {
+            flags[key] = true;
+          }
         }
       }
     } else if (arg === '-h') {
@@ -128,29 +153,48 @@ Run "craft <command> --help" (e.g. "craft rig-25d --help") for command-specific 
 
 const RIG_25D_HELP_TEXT = `craft rig-25d (@holtjs/craft v${CRAFT_CLI_VERSION})
 Auto-rig a single 2D character portrait (PNG or JPEG) into a 17-layer (9 body + 8 zoomed 2x head)
-deformable 2.5D character bundle (atlas.png + portrait25d.json) and 6-pose extreme-angle QA sheet.
+deformable 2.5D character bundle (atlas.png + portrait25d.json), editable layer workspace
+(layers/*.png + raw/* + rig-layout.json), and 384x384 6-pose extreme-angle QA contact sheet.
 
 Usage:
-  craft rig-25d --in <portrait.png|jpg> --api-key <token> --out-dir <dir> [options]
+  craft rig-25d --in <portrait.png|jpg> --api-key-file <path> --out-dir <dir> [options]
+  craft rig-25d --out-dir <dir> --repack [--tweak "<layer>:dx=...,dy=...,scale=..."] [--despill <0..2>]
+  craft rig-25d --out-dir <dir> --only-pass <body|head> --api-key-file <path> [--hint "..."]
   craft rig-25d --preset <scholar-mage|island-ranger|cyber-idol> --out-dir <dir> [options]
 
 Options:
-  --in <path>             Input 2D character portrait image (PNG or JPEG; also accepted as first positional arg)
-  --out-dir <dir>         Required output directory for atlas.png, portrait25d.json, and contact-sheet.png
-  --api-key <token>       API token for native Gemini generateContent image decomposition (x-goog-api-key)
-  --api-key-file <path>   Read API token from a local file path (alternative to --api-key)
-  --model <id>            Multimodal image model ID (default: gemini-nano-banana-3)
-  --endpoint <url>        Base v1beta endpoint URL (default: https://generativelanguage.googleapis.com/v1beta)
-  --name <name>           Character bundle identifier (default: input filename stem, or AstralScholar)
-  --hint <text>           Optional short character description hint for occluded-layer inpainting
-  --preset <id>           Procedural archetype (scholar-mage | island-ranger | cyber-idol)
-  --offline               Skip remote API decomposition and synthesize offline procedural layers
-  --contact-sheet         Render 6-pose extreme-angle & vowel QA sheet contact-sheet.png (default: true)
-  --json                  Print machine-readable JSON summary (including 12/12 QA gate report) to stdout
+  --in <path>                 Input 2D character portrait image (PNG or JPEG; also accepted as first positional arg)
+  --out-dir <dir>             Required output directory for atlas.png, portrait25d.json, layers/*.png, rig-layout.json & contact-sheet.png
+  --api-key-file <path>       Read API token from a local file (recommended; avoids shell history exposure)
+  --api-key-env <VAR>         Read API token from the named environment variable
+  --api-key-stdin             Read API token from standard input
+  --api-key <token>           Pass API token directly for native Gemini generateContent image decomposition (x-goog-api-key)
+  --model <id>                Multimodal image model ID (default: gemini-nano-banana-3)
+  --endpoint <url>            Base v1beta endpoint URL (default: https://generativelanguage.googleapis.com/v1beta)
+  --timeout-ms <ms>           Per-request HTTP timeout in milliseconds (default: 75000)
+  --retries <n>               Automatic HTTP retry count on timeout, 429, or 5xx (default: 2)
+  --name <name>               Character bundle identifier (default: input filename stem, or AstralScholar)
+  --hint <text>               Optional short character description hint for occluded-layer inpainting
+  --preset <id>               Procedural archetype (scholar-mage | island-ranger | cyber-idol)
+  --offline                   Skip remote API decomposition and synthesize offline procedural layers
+  --repack                    Zero-API local rebuild from <out-dir>/layers/*.png + rig-layout.json (or cached raw/* sheets when chroma flags change)
+  --rekey                     With --repack: re-slice & re-key all 17 layers from cached <out-dir>/raw/*-sheet.* locally (0 API calls)
+  --tweak <expr>              Per-layer offset/scale/visibility adjustments, e.g. "collar_ribbon:dy=0.03,scale=1.15;back_hair:sy=0.88;cloak_back:visible=false"
+  --despill <0..2>            2D-EDT 5px boundary chroma-spill suppression strength (default: 1.15)
+  --chroma-tolerance <0.4..2> Background chroma-key distance tolerance multiplier (default: 1.0)
+  --alpha-trim <0..3>         Outer chroma-contaminated fringe trim in pixels (default: 0.85)
+  --chroma-key <#HEX>         Explicit chroma backdrop hex override (#00FF00 | #FF00FF | #00FFFF; auto-selected by default)
+  --only-pass <body|head>     Re-run only 1 API pass (body OR head) and reuse the cached raw sheet for the other pass
+  --head-crop <x0,y0,x1,y1>   Normalized [0..1] crop box for Step 2 zoomed head pass (auto-detected from portrait silhouette by default)
+  --cell-size <px>            Per-pose cell resolution in contact-sheet.png (default: 384, 2x supersampled)
+  --no-contact-sheet          Skip rendering contact-sheet.png (enabled by default)
+  --json                      Print machine-readable JSON summary (or { ok: false, error } on failure) to stdout
 
 Examples:
-  npx @holtjs/craft rig-25d --in ./character.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./out/hero25d --json
-  npx @holtjs/craft rig-25d --in ./character.jpg --api-key-file ./token.txt --name Hero --out-dir ./out/hero25d
+  npx @holtjs/craft rig-25d --in ./character.jpg --api-key-file ./token.txt --out-dir ./out/hero25d --json
+  npx @holtjs/craft rig-25d --out-dir ./out/hero25d --repack --tweak "collar_ribbon:dy=0.03,scale=1.12;back_hair:sy=0.9"
+  npx @holtjs/craft rig-25d --out-dir ./out/hero25d --repack --rekey --despill 1.5 --alpha-trim 1.2
+  npx @holtjs/craft rig-25d --out-dir ./out/hero25d --only-pass head --api-key-file ./token.txt --hint "bare oval face without hair or scarf"
   npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./out/lyra25d
 `;
 
@@ -196,6 +240,39 @@ function boolFlag(flags: Readonly<Record<string, string | boolean>>, key: string
   return v !== 'false' && v !== '0';
 }
 
+function emitError(io: CraftCliIo, asJson: boolean, command: string, message: string): number {
+  const clean = message.trim();
+  io.writeStderr(`${clean}\n`);
+  if (asJson) {
+    io.writeStdout(
+      JSON.stringify(
+        {
+          ok: false,
+          command: command || null,
+          error: clean,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  }
+  return 1;
+}
+
+function decodeUtf8Bytes(bytes: Uint8Array): string {
+  const G = globalThis as unknown as { TextDecoder?: new () => { decode(b: Uint8Array): string } };
+  return G.TextDecoder
+    ? new G.TextDecoder().decode(bytes)
+    : Array.from(bytes, (b) => String.fromCharCode(b)).join('');
+}
+
+async function tryReadFileOptional(io: CraftCliIo, filePath: string): Promise<Uint8Array | undefined> {
+  try {
+    return await io.readFile(filePath);
+  } catch {
+    return undefined;
+  }
+}
 function emitOutput(io: CraftCliIo, asJson: boolean, payload: Record<string, unknown>, humanSummary: string): void {
   if (asJson) {
     io.writeStdout(JSON.stringify(payload, null, 2) + '\n');
@@ -717,66 +794,328 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
     if (command === 'rig-25d') {
       const outDir = strFlag(flags, 'out-dir', strFlag(flags, 'out', ''));
       if (!outDir) {
-        io.writeStderr('craft rig-25d: missing required --out-dir <directory>\n');
-        return 1;
+        return emitError(io, asJson, 'rig-25d', 'craft rig-25d: missing required --out-dir <directory>');
       }
 
+      const repack = boolFlag(flags, 'repack', false);
+      const onlyPassRaw = strFlag(flags, 'only-pass', '').trim().toLowerCase();
+      if (onlyPassRaw && onlyPassRaw !== 'body' && onlyPassRaw !== 'head') {
+        return emitError(io, asJson, 'rig-25d', `craft rig-25d: invalid --only-pass "${onlyPassRaw}" (expected "body" or "head")`);
+      }
+      const onlyPass = (onlyPassRaw || undefined) as 'body' | 'head' | undefined;
+
+      const hasExplicitPreset = flags.preset !== undefined;
       const rawPreset = strFlag(flags, 'preset', 'scholar-mage');
-      const presetId: PortraitPresetId25D =
+      const validPreset: PortraitPresetId25D =
         rawPreset in PORTRAIT_PRESETS_25D ? (rawPreset as PortraitPresetId25D) : 'scholar-mage';
       const inPath = positionals[0] ?? strFlag(flags, 'in', strFlag(flags, 'input', ''));
+
+      const layoutPath = io.joinPath(outDir, 'rig-layout.json');
+      const existingLayoutBytes = await tryReadFileOptional(io, layoutPath);
+      const existingLayout: PortraitLayoutFile25D | undefined = existingLayoutBytes
+        ? (JSON.parse(decodeUtf8Bytes(existingLayoutBytes)) as PortraitLayoutFile25D)
+        : undefined;
+
       const stemFromPath = inPath
         ? inPath
             .replace(/\\/g, '/')
             .split('/')
             .pop()!
             .replace(/\.[^.]+$/, '') || 'Portrait25D'
-        : 'AstralScholar';
+        : existingLayout?.name || 'AstralScholar';
       const name = strFlag(flags, 'name', stemFromPath);
-      const apiKeyFile = strFlag(flags, 'api-key-file', '');
-      let apiKey = strFlag(flags, 'api-key', '').trim();
-      if (!apiKey && apiKeyFile) {
-        const keyBytes = await io.readFile(apiKeyFile);
-        const G = globalThis as unknown as { TextDecoder?: new () => { decode(b: Uint8Array): string } };
-        const keyStr = G.TextDecoder
-          ? new G.TextDecoder().decode(keyBytes)
-          : Array.from(keyBytes, (b) => String.fromCharCode(b)).join('');
-        apiKey = keyStr.trim();
-      }
-      const offline = boolFlag(flags, 'offline', false);
-      if (inPath && !apiKey && !offline) {
-        io.writeStderr(
-          'craft rig-25d: --in <portrait> requires --api-key <token> (or --api-key-file <path>) for multimodal decomposition, or pass --offline for procedural fallback.\n',
-        );
-        return 1;
-      }
-      await io.mkdirp(outDir);
+      const presetForMeta: PortraitPresetId25D | 'custom' = hasExplicitPreset
+        ? validPreset
+        : inPath || repack || onlyPass
+          ? (existingLayout?.preset === 'scholar-mage' || existingLayout?.preset === 'island-ranger' || existingLayout?.preset === 'cyber-idol'
+              ? existingLayout.preset
+              : 'custom')
+          : validPreset;
 
-      const endpoint = strFlag(flags, 'endpoint', '');
-      const model = strFlag(flags, 'model', 'gemini-nano-banana-3');
-      const characterHint = strFlag(flags, 'hint', strFlag(flags, 'prompt', '')) || undefined;
-      const resolutionPx = numFlag(flags, 'size', 384);
+      // Resolve API token from --api-key, --api-key-file, --api-key-env, or --api-key-stdin
+      let apiKey = strFlag(flags, 'api-key', '').trim();
+      const apiKeyFile = strFlag(flags, 'api-key-file', '');
+      const apiKeyEnv = strFlag(flags, 'api-key-env', '');
+      const apiKeyStdin = boolFlag(flags, 'api-key-stdin', false);
+      if (!apiKey && apiKeyFile) {
+        apiKey = decodeUtf8Bytes(await io.readFile(apiKeyFile)).trim();
+      }
+      if (!apiKey && apiKeyEnv) {
+        apiKey = (io.getEnv?.(apiKeyEnv) ?? '').trim();
+      }
+      if (!apiKey && apiKeyStdin && io.readStdin) {
+        apiKey = decodeUtf8Bytes(await io.readStdin()).trim();
+      }
+
+      const offline = boolFlag(flags, 'offline', false);
+      if ((inPath || onlyPass) && !repack && !apiKey && !offline) {
+        return emitError(
+          io,
+          asJson,
+          'rig-25d',
+          'craft rig-25d: --in <portrait> requires an API token (--api-key-file <path>, --api-key-env <VAR>, --api-key-stdin, or --api-key <token>) for multimodal decomposition, or pass --offline for procedural fallback.',
+        );
+      }
+
+      const tweakFlag = strFlag(flags, 'tweak', '');
+      const cliTweaks = tweakFlag ? parsePortraitLayerTweaks25D(tweakFlag) : undefined;
+
+      const hasChromaFlags =
+        flags.despill !== undefined ||
+        flags['chroma-tolerance'] !== undefined ||
+        flags['alpha-trim'] !== undefined ||
+        flags['chroma-key'] !== undefined;
+      const chromaKeyHexFlag = strFlag(flags, 'chroma-key', '').trim() || undefined;
+      const chromaOptions: ChromaKeyOptions25D = {
+        chromaTolerance: numFlag(flags, 'chroma-tolerance', existingLayout?.chromaOptions?.chromaTolerance ?? 1.0),
+        despillStrength: numFlag(flags, 'despill', existingLayout?.chromaOptions?.despillStrength ?? 1.15),
+        alphaTrimPx: numFlag(flags, 'alpha-trim', existingLayout?.chromaOptions?.alphaTrimPx ?? 0.85),
+        ...(chromaKeyHexFlag ? { chromaKeyHex: chromaKeyHexFlag } : {}),
+      };
+
+      let headCropBoxNorm: readonly [number, number, number, number] | undefined = existingLayout?.headCropBoxNorm;
+      const headCropStr = strFlag(flags, 'head-crop', '').trim();
+      if (headCropStr) {
+        const nums = headCropStr.split(',').map(Number);
+        if (nums.length !== 4 || !nums.every(Number.isFinite)) {
+          return emitError(io, asJson, 'rig-25d', `craft rig-25d: invalid --head-crop "${headCropStr}" (expected "x0,y0,x1,y1" in 0..1)`);
+        }
+        headCropBoxNorm = [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
+      }
+
       const wantContact = boolFlag(flags, 'contact-sheet', true);
+      const cellSize = Math.max(128, Math.min(512, numFlag(flags, 'cell-size', 384)));
+      const layersDir = io.joinPath(outDir, 'layers');
+      const rawDir = io.joinPath(outDir, 'raw');
+      await io.mkdirp(outDir);
+      await io.mkdirp(layersDir);
+      await io.mkdirp(rawDir);
+
+      const findCachedRaw = async (stem: string): Promise<Uint8Array | undefined> => {
+        return (
+          (await tryReadFileOptional(io, io.joinPath(rawDir, `${stem}.jpg`))) ??
+          (await tryReadFileOptional(io, io.joinPath(rawDir, `${stem}.png`)))
+        );
+      };
 
       let referenceImage: { width: number; height: number; rgba: Uint8ClampedArray } | undefined;
       if (inPath) {
         const refBytes = await io.readFile(inPath);
         referenceImage = await decodeImageRgbaAsync25D(refBytes);
+        const normRef = normalizeReferencePortrait25D(referenceImage, 768);
+        await io.writeFile(
+          io.joinPath(rawDir, 'reference.jpg'),
+          encodeJpegRgba25D(normRef.width, normRef.height, normRef.rgba, { quality: 90 }),
+        );
+      } else {
+        const cachedRef = await findCachedRaw('reference');
+        if (cachedRef) {
+          referenceImage = await decodeImageRgbaAsync25D(cachedRef);
+        }
       }
 
+      // Mode A: Zero-API Instant Local `--repack` (from layers/*.png + rig-layout.json, OR re-keyed from raw/*-sheet.*)
+      if (repack) {
+        const t0 = Date.now();
+        const wantRekey = boolFlag(flags, 'rekey', false) || hasChromaFlags;
+        const cachedBodyBytes = await findCachedRaw('body-sheet');
+        const cachedHeadBytes = await findCachedRaw('head-sheet');
+
+        let rawLayers: RawPortraitLayerRgba25D[];
+        let repackSource: 'local-rekey' | 'local-repack' = 'local-repack';
+
+        if (wantRekey && cachedBodyBytes && cachedHeadBytes) {
+          io.writeStderr(`[craft rig-25d] re-keying 17 layers locally from ${rawDir} (despill=${chromaOptions.despillStrength}, tol=${chromaOptions.chromaTolerance}, trim=${chromaOptions.alphaTrimPx}, 0 API calls)...\n`);
+          const bodySheet = await decodeImageRgbaAsync25D(cachedBodyBytes);
+          const headSheet = await decodeImageRgbaAsync25D(cachedHeadBytes);
+          const normRef = referenceImage ? normalizeReferencePortrait25D(referenceImage, 768) : undefined;
+          rawLayers = decomposeCompositeSheetsToLayers25D({
+            bodySheet,
+            headSheet,
+            normRef,
+            chromaOptions,
+          });
+          repackSource = 'local-rekey';
+        } else {
+          if (!existingLayout) {
+            return emitError(io, asJson, 'rig-25d', `craft rig-25d --repack: no existing rig-layout.json found in "${outDir}"`);
+          }
+          io.writeStderr(`[craft rig-25d] repacking 17 layers locally from ${layoutPath} (0 API calls)...\n`);
+          rawLayers = [];
+          for (const spec of PORTRAIT_LAYERS_25D) {
+            const entry = existingLayout.layers[spec.id];
+            const relFile = entry?.file || `layers/${spec.id}.png`;
+            const layerBytes = await tryReadFileOptional(io, io.joinPath(outDir, relFile));
+            const decoded = layerBytes
+              ? await decodeImageRgbaAsync25D(layerBytes)
+              : { width: 8, height: 8, rgba: new Uint8ClampedArray(8 * 8 * 4) };
+            rawLayers.push({
+              id: spec.id,
+              width: decoded.width,
+              height: decoded.height,
+              rgba: decoded.rgba,
+              placementBoxNorm: entry?.placementBoxNorm ?? [0, 0, 1, 1],
+            });
+          }
+        }
+
+        // Merge saved rig-layout.json tweaks (offset/scale/visible) + new CLI `--tweak` overrides
+        const mergedTweaks: Partial<Record<PortraitLayerId25D, PortraitLayerTweakSpec25D>> = {};
+        if (existingLayout && repackSource === 'local-repack') {
+          for (const spec of PORTRAIT_LAYERS_25D) {
+            const entry = existingLayout.layers[spec.id];
+            if (entry) {
+              mergedTweaks[spec.id] = {
+                offset: entry.offset,
+                scale: entry.scale,
+                visible: entry.visible,
+              };
+            }
+          }
+        }
+        let tweakedLayers = applyPortraitLayoutTweaks25D(rawLayers, mergedTweaks);
+        if (cliTweaks) {
+          tweakedLayers = applyPortraitLayoutTweaks25D(tweakedLayers, cliTweaks);
+        }
+
+        if (repackSource === 'local-rekey') {
+          for (const l of tweakedLayers) {
+            await io.writeFile(io.joinPath(layersDir, `${l.id}.png`), encodePngRgba(l.width, l.height, l.rgba));
+          }
+        }
+
+        const bundle = packPortraitBundle25D(tweakedLayers, {
+          name,
+          preset: presetForMeta,
+        });
+        const verification = verifyPortraitBundle25D(bundle, { referenceImage });
+        const atlasPng = encodePngRgba(bundle.atlasWidth, bundle.atlasHeight, bundle.atlasRgba);
+        const metadataJson = serializePortraitBundleJson25D(bundle, verification);
+
+        const atlasPath = io.joinPath(outDir, 'atlas.png');
+        const jsonPath = io.joinPath(outDir, 'portrait25d.json');
+        await io.writeFile(atlasPath, atlasPng);
+        await io.writeFile(jsonPath, encodeUtf8Bytes(JSON.stringify(metadataJson, null, 2) + '\n'));
+
+        const updatedLayout: PortraitLayoutFile25D = {
+          format: 'holt.portrait25d.layout.v1',
+          name,
+          preset: presetForMeta,
+          chromaKeyHex: chromaKeyHexFlag ?? existingLayout?.chromaKeyHex,
+          headCropBoxNorm,
+          chromaOptions,
+          layers: Object.fromEntries(
+            tweakedLayers.map((l) => [
+              l.id,
+              {
+                file: `layers/${l.id}.png`,
+                placementBoxNorm: (l.placementBoxNorm ?? [0, 0, 1, 1]).map((v) => Math.round(v * 10000) / 10000) as unknown as readonly [number, number, number, number],
+                offset: [0, 0] as const,
+                scale: [1, 1] as const,
+                visible: l.rgba.some((v, idx) => idx % 4 === 3 && v > 10),
+              },
+            ]),
+          ) as PortraitLayoutFile25D['layers'],
+        };
+        await io.writeFile(layoutPath, encodeUtf8Bytes(JSON.stringify(updatedLayout, null, 2) + '\n'));
+
+        let qaSheetPath: string | null = null;
+        if (wantContact) {
+          const qa = renderPortraitQaSheet25D(bundle, cellSize);
+          qaSheetPath = io.joinPath(outDir, 'contact-sheet.png');
+          await io.writeFile(qaSheetPath, qa.png);
+        }
+
+        const elapsedMs = Date.now() - t0;
+        io.writeStderr(`[craft rig-25d] ${repackSource} finished in ${elapsedMs}ms (QA ${verification.passedCount}/${verification.totalGates})\n`);
+
+        const totalTriangles = bundle.layers.reduce((acc, l) => acc + l.indices.length / 3, 0);
+        const totalVertices = bundle.layers.reduce((acc, l) => acc + l.vertexCount, 0);
+        const payload = {
+          ok: verification.passed,
+          command: 'rig-25d',
+          name,
+          preset: presetForMeta,
+          source: repackSource,
+          atlasPath,
+          jsonPath,
+          layoutPath,
+          ...(qaSheetPath ? { contactSheetPath: qaSheetPath } : {}),
+          atlasWidth: bundle.atlasWidth,
+          atlasHeight: bundle.atlasHeight,
+          layerCount: bundle.layers.length,
+          vertexCount: totalVertices,
+          triangleCount: totalTriangles,
+          qaPassed: verification.passed,
+          qaGatesPassed: verification.passedCount,
+          qaGatesTotal: verification.totalGates,
+          failedGates: verification.gates.filter((g) => !g.passed),
+        };
+        emitOutput(
+          io,
+          asJson,
+          payload,
+          `Repacked 2.5D portrait "${name}" (${repackSource} in ${elapsedMs}ms: ${bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, QA=${verification.passedCount}/${verification.totalGates}) -> ${outDir}`,
+        );
+        return verification.passed ? 0 : 1;
+      }
+
+      // Mode B: Full 2-Pass Multimodal Decomposition, Single-Pass `--only-pass body|head`, or Procedural Preset
+      const endpoint = strFlag(flags, 'endpoint', '');
+      const model = strFlag(flags, 'model', 'gemini-nano-banana-3');
+      const characterHint = strFlag(flags, 'hint', strFlag(flags, 'prompt', '')) || undefined;
+      const resolutionPx = numFlag(flags, 'size', 384);
+      const timeoutMs = numFlag(flags, 'timeout-ms', 75_000);
+      const maxHttpRetries = numFlag(flags, 'retries', 2);
+
+      let cachedBodySheetBytes: Uint8Array | undefined;
+      let cachedHeadSheetBytes: Uint8Array | undefined;
+      if (onlyPass === 'head') {
+        cachedBodySheetBytes = await findCachedRaw('body-sheet');
+        if (!cachedBodySheetBytes) {
+          return emitError(io, asJson, 'rig-25d', `craft rig-25d --only-pass head: missing cached raw/body-sheet.* in "${outDir}"`);
+        }
+      } else if (onlyPass === 'body') {
+        cachedHeadSheetBytes = await findCachedRaw('head-sheet');
+        if (!cachedHeadSheetBytes) {
+          return emitError(io, asJson, 'rig-25d', `craft rig-25d --only-pass body: missing cached raw/head-sheet.* in "${outDir}"`);
+        }
+      }
+
+      const tStart = Date.now();
       const decomposer =
         apiKey && !offline
           ? createMultimodalPortraitDecomposer25D({
               apiKey,
               model,
+              timeoutMs,
+              maxHttpRetries,
+              chromaOptions,
+              onProgress: (msg) => io.writeStderr(`[craft rig-25d] ${msg}\n`),
+              onRawSheet: async (pass, bytes, mimeType) => {
+                const ext = mimeType.includes('png') ? 'png' : 'jpg';
+                await io.writeFile(io.joinPath(rawDir, `${pass}-sheet.${ext}`), bytes);
+              },
+              ...(onlyPass
+                ? {
+                    partialRedo: {
+                      onlyPass,
+                      cachedBodySheetBytes,
+                      cachedHeadSheetBytes,
+                    },
+                  }
+                : {}),
               ...(endpoint ? { endpoint } : {}),
             })
           : null;
 
       const result = await runPortraitAutoRigPipeline25D({
         name,
-        preset: presetId,
+        preset: presetForMeta,
         characterHint,
+        chromaKeyHex: chromaKeyHexFlag,
+        headCropBoxNorm,
+        layerTweaks: cliTweaks,
         resolutionPx,
         referenceImage,
         decomposer,
@@ -788,6 +1127,32 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         cloakColor: strFlag(flags, 'cloak', '') || undefined,
       });
 
+      // Persist editable workspace (`layers/<id>.png` + `rig-layout.json`) alongside `atlas.png` & `portrait25d.json`
+      for (const l of result.rawLayers) {
+        await io.writeFile(io.joinPath(layersDir, `${l.id}.png`), encodePngRgba(l.width, l.height, l.rgba));
+      }
+      const layoutJson: PortraitLayoutFile25D = {
+        format: 'holt.portrait25d.layout.v1',
+        name,
+        preset: presetForMeta,
+        chromaKeyHex: result.prompts.chromaKeyHex,
+        headCropBoxNorm: result.prompts.headCropBoxNorm,
+        chromaOptions,
+        layers: Object.fromEntries(
+          result.rawLayers.map((l) => [
+            l.id,
+            {
+              file: `layers/${l.id}.png`,
+              placementBoxNorm: (l.placementBoxNorm ?? [0, 0, 1, 1]).map((v) => Math.round(v * 10000) / 10000) as unknown as readonly [number, number, number, number],
+              offset: [0, 0] as const,
+              scale: [1, 1] as const,
+              visible: l.rgba.some((v, idx) => idx % 4 === 3 && v > 10),
+            },
+          ]),
+        ) as PortraitLayoutFile25D['layers'],
+      };
+      await io.writeFile(layoutPath, encodeUtf8Bytes(JSON.stringify(layoutJson, null, 2) + '\n'));
+
       const atlasPath = io.joinPath(outDir, 'atlas.png');
       const jsonPath = io.joinPath(outDir, 'portrait25d.json');
       await io.writeFile(atlasPath, result.atlasPng);
@@ -795,9 +1160,16 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
 
       let qaSheetPath: string | null = null;
       if (wantContact) {
-        const qa = renderPortraitQaSheet25D(result.bundle, 200);
+        const qa = renderPortraitQaSheet25D(result.bundle, cellSize);
         qaSheetPath = io.joinPath(outDir, 'contact-sheet.png');
         await io.writeFile(qaSheetPath, qa.png);
+      }
+
+      if (decomposer) {
+        const totalSec = ((Date.now() - tStart) / 1000).toFixed(1);
+        io.writeStderr(
+          `[craft rig-25d] done in ${totalSec}s (QA ${result.verification.passedCount}/${result.verification.totalGates} ${result.verification.passed ? 'passed' : 'WARN'})\n`,
+        );
       }
 
       const totalTriangles = result.bundle.layers.reduce((acc, l) => acc + l.indices.length / 3, 0);
@@ -806,11 +1178,13 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         ok: result.verification.passed,
         command: 'rig-25d',
         name,
-        preset: presetId,
+        preset: presetForMeta,
         source: result.source,
         ...(apiKey && !offline ? { model } : {}),
+        ...(onlyPass ? { onlyPass } : {}),
         atlasPath,
         jsonPath,
+        layoutPath,
         ...(qaSheetPath ? { contactSheetPath: qaSheetPath } : {}),
         atlasWidth: result.bundle.atlasWidth,
         atlasHeight: result.bundle.atlasHeight,
@@ -826,7 +1200,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         io,
         asJson,
         payload,
-        `Auto-rigged 2.5D portrait "${name}" (${result.source}${apiKey && !offline ? `/${model}` : `/${presetId}`}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
+        `Auto-rigged 2.5D portrait "${name}" (${result.source}${apiKey && !offline ? `/${model}` : `/${presetForMeta}`}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
       );
       return result.verification.passed ? 0 : 1;
     }
@@ -874,16 +1248,17 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
       return 0;
     }
 
-    io.writeStderr(`craft: unknown command "${command}". Run "craft --help" for usage.\n`);
-    return 1;
+    return emitError(io, asJson, command, `craft: unknown command "${command}". Run "craft --help" for usage.`);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.writeStderr(`craft ${command} error: ${msg}\n`);
-    return 1;
+    return emitError(io, asJson, command, `craft ${command} error: ${msg}`);
   }
 }
 
-export function createInMemoryCraftCliIo(initialFiles: Readonly<Record<string, Uint8Array>> = {}): {
+export function createInMemoryCraftCliIo(
+  initialFiles: Readonly<Record<string, Uint8Array>> = {},
+  options: { readonly env?: Readonly<Record<string, string>>; readonly stdinBytes?: Uint8Array } = {},
+): {
   readonly io: CraftCliIo;
   readonly files: Map<string, Uint8Array>;
   readonly stdoutLines: string[];
@@ -910,6 +1285,12 @@ export function createInMemoryCraftCliIo(initialFiles: Readonly<Record<string, U
     mkdirp() {},
     joinPath: defaultJoinPath,
     dirname: defaultDirname,
+    getEnv(varName) {
+      return options.env?.[varName];
+    },
+    readStdin() {
+      return options.stdinBytes ?? new Uint8Array(0);
+    },
   };
   return { io, files, stdoutLines, stderrLines };
 }
