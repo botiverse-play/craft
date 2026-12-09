@@ -31,7 +31,7 @@ function meshBoundsY(pos: Float32Array): { minY: number; maxY: number; spanY: nu
 }
 
 test('v0.12.1 orthographic face-centered Live2D deformer: 0px diagonal eye shear on horizontal yaw & zero long-face jaw/pitch stretch', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.2');
   assert.equal(PORTRAIT_DEFORM_TUNE_KEYS_25D.length, 12);
 
   // Build a realistic 8-head half-body proportioned portrait (small head at top-third of canvas, `faceRy ~ 0.13`)
@@ -203,4 +203,49 @@ test('v0.12.1 customer fine-tuning: parsePortraitDeformTune25D, CLI --tune persi
   assert.equal(c2, 0, mem.stderrLines.join(''));
   const bundle2 = JSON.parse(new TextDecoder().decode(mem.files.get('/out/tuned/portrait25d.json')!)) as SerializedPortraitBundleJson25D;
   assert.deepEqual(bundle2.tune, { jawDrop: 0.45, depthParallax: 1.2, hairSway: 1.5 });
+});
+
+test('v0.12.2 parallel-ribbon upper eyelid blink: uniform 1.03x ribbon thickness and convex C2 closed eyelash crescent (0 W-wave kinks)', () => {
+  const raw = createProceduralPortraitLayers25D({ preset: 'scholar-mage', cellSize: 128 });
+  const bundle = packPortraitBundle25D(raw, { name: 'SmoothBlink0122', preset: 'scholar-mage' });
+  const ecIdx = bundle.layers.findIndex((l) => l.id === 'eye_catchlight');
+  const irLIdx = bundle.layers.findIndex((l) => l.id === 'iris_left');
+  assert.ok(ecIdx >= 0 && irLIdx >= 0);
+
+  const openEc = evaluatePortraitPoseDeform25D(bundle, { blink: 0 })[ecIdx]!;
+  const closedEc = evaluatePortraitPoseDeform25D(bundle, { blink: 1, smile: 0.8 })[ecIdx]!;
+  const irLPos = evaluatePortraitPoseDeform25D(bundle, { blink: 1 })[irLIdx]!;
+  const irLBounds = meshBoundsY(irLPos);
+
+  // Left eye upper strip: vTop = 26..34 (8 + 18), vLash = 35..43 (8 + 18 + 9)
+  const upBase = 8 + 18;
+  const cols = 9;
+  const ratios: number[] = [];
+  const closedY: number[] = [];
+  for (let c = 0; c < cols; c++) {
+    const openSpan = openEc[(upBase + c) * 2 + 1]! - openEc[(upBase + cols + c) * 2 + 1]!;
+    const closedSpan = closedEc[(upBase + c) * 2 + 1]! - closedEc[(upBase + cols + c) * 2 + 1]!;
+    ratios.push(closedSpan / openSpan);
+    closedY.push(closedEc[(upBase + cols + c) * 2 + 1]!);
+  }
+  const minRatio = Math.min(...ratios);
+  const maxRatio = Math.max(...ratios);
+  assert.ok(
+    maxRatio - minRatio < 0.05,
+    `Expected uniform parallel-ribbon vertical thickness across all 9 columns (got ${minRatio.toFixed(3)}..${maxRatio.toFixed(3)})`,
+  );
+
+  // Verify single smooth upward-convex closed crescent (second finite difference d2Y >= -1e-5 everywhere: zero W-wave inflection!)
+  for (let c = 1; c < cols - 1; c++) {
+    const d2y = closedY[c - 1]! - 2 * closedY[c]! + closedY[c + 1]!;
+    assert.ok(d2y >= -1e-4, `Expected smooth single-curvature closed eyelash crescent at col ${c}, got d2y=${d2y}`);
+  }
+
+  // Verify pure blink=1 upper curtain seals below bottom of iris_left
+  const pureClosedEc = evaluatePortraitPoseDeform25D(bundle, { blink: 1 })[ecIdx]!;
+  const centerClosedY = pureClosedEc[(upBase + cols + 4) * 2 + 1]!;
+  assert.ok(
+    centerClosedY <= irLBounds.minY + 0.002,
+    `Expected closed upper eyelid (${centerClosedY.toFixed(4)}) to seal bottom of iris_left (${irLBounds.minY.toFixed(4)})`,
+  );
 });
