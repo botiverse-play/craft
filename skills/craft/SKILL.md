@@ -25,6 +25,7 @@ npx @holtjs/craft presets --json
 npx @holtjs/craft bake-hd --preset explorerBody --normals --contact-sheet --out-dir ./assets/explorer
 npx @holtjs/craft bake-pixel --tileset blob47 --base-color "#94a3b8" --out-dir ./assets/walls
 npx @holtjs/craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
+npx @holtjs/craft rig-25d --in ./portrait.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./assets/hero25d --json
 npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
 npx @holtjs/craft inspect-glb ./assets/clover.glb --json
 ```
@@ -82,6 +83,32 @@ const turfHd = bakeHdDualGridSheet({ id: 'turf', tileSize: 64, baseColor: '#22c5
 const keeperPx = bakeDirectionalCharacterSheet(PIXEL_FANTASY_PRESETS.keeperBody, { dirs: 4 });
 ```
 
-## 4. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)
+## 4. Single-Image 17-Layer 2.5D Auto-Rig (`craft rig-25d` & `@holtjs/craft/portrait25d`)
 
-**Golden Rule for AI Agents**: Always render a `renderContactSheet()` PNG (`scale: 1` for `/three` & `/hd3d`, `scale: 3` or `4` for `/rig3d` pixel art) and inspect `ax/ay`, `anchors.hand`, normals, and emissive masks before shipping!
+Turn any single 2D character portrait (`PNG` or `JPEG`) into a 17-layer (`9` body + `8` zoomed `2×` head) deformable 2.5D character bundle (`atlas.png` + `portrait25d.json`) and 6-pose extreme-angle QA contact sheet (`contact-sheet.png`) using native Gemini `generateContent` image decomposition (`--model gemini-nano-banana-3`, default endpoint `https://generativelanguage.googleapis.com/v1beta`), or run offline procedural mode (`--preset` / `--offline`):
+
+```bash
+# Native Gemini generateContent decomposition (accepts PNG or JPEG input, decodes JPEG/PNG grid sheets & extracts chroma-key alpha automatically):
+npx @holtjs/craft rig-25d --help
+npx @holtjs/craft rig-25d \
+  --in ./portrait.png \
+  --api-key "<token>" \
+  --model gemini-nano-banana-3 \
+  --name Hero \
+  --out-dir ./assets/hero25d \
+  --json
+
+# Or read the token from a file without placing it on argv:
+npx @holtjs/craft rig-25d \
+  --in ./portrait.jpg \
+  --api-key-file ./token.txt \
+  --model gemini-nano-banana-3 \
+  --out-dir ./assets/hero25d
+
+# Zero-network offline procedural character bundle:
+npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./assets/lyra25d
+```
+
+## 5. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)
+
+**Golden Rule for AI Agents**: Always render a `renderContactSheet()` or `renderPortraitQaSheet25D()` PNG (`scale: 1` for `/three`, `/hd3d` & `/portrait25d`, `scale: 3` or `4` for `/rig3d` pixel art) and inspect `ax/ay`, `anchors.hand`, normals, emissive masks, and 12/12 2.5D QA gates before shipping!

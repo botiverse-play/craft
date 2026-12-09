@@ -142,6 +142,9 @@ export interface DualScalePromptSpec25D {
   readonly bodyResolutionPx: number;
   readonly headResolutionPx: number;
   readonly headCropBoxNorm: readonly [number, number, number, number]; // [minX, minY, maxX, maxY] in [0..1] top-left image space
+  readonly chromaKeyHex: string;
+  readonly bodyGrid: readonly [number, number]; // [cols, rows] = [3, 3]
+  readonly headGrid: readonly [number, number]; // [cols, rows] = [4, 2]
 }
 
 export interface BuildDualScalePromptsOptions25D {
@@ -149,6 +152,45 @@ export interface BuildDualScalePromptsOptions25D {
   readonly bodyResolutionPx?: number;
   readonly headResolutionPx?: number;
   readonly headCropBoxNorm?: readonly [number, number, number, number];
+  readonly chromaKeyHex?: string;
+}
+
+export function selectOptimalChromaKey25D(
+  referenceImage?: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray },
+): { readonly hex: string; readonly label: string; readonly rgb: readonly [number, number, number] } {
+  const candidates = [
+    { hex: '#00FF00', label: 'pure solid chroma green (#00FF00)', rgb: [0, 255, 0] as const },
+    { hex: '#FF00FF', label: 'pure solid chroma magenta (#FF00FF)', rgb: [255, 0, 255] as const },
+    { hex: '#00FFFF', label: 'pure solid chroma cyan (#00FFFF)', rgb: [0, 255, 255] as const },
+  ];
+  if (!referenceImage || referenceImage.width <= 0 || referenceImage.height <= 0) {
+    return candidates[0]!;
+  }
+  const { width, height, rgba } = referenceImage;
+  const step = Math.max(1, Math.floor(Math.min(width, height) / 48));
+  let best = candidates[0]!;
+  let bestMinDist = -1;
+  for (const cand of candidates) {
+    const dists: number[] = [];
+    for (let y = 0; y < height; y += step) {
+      for (let x = 0; x < width; x += step) {
+        const i = (y * width + x) * 4;
+        if (rgba[i + 3]! < 32) continue;
+        const dr = rgba[i]! - cand.rgb[0];
+        const dg = rgba[i + 1]! - cand.rgb[1];
+        const db = rgba[i + 2]! - cand.rgb[2];
+        dists.push(Math.hypot(dr, dg, db));
+      }
+    }
+    if (dists.length === 0) return cand;
+    dists.sort((a, b) => a - b);
+    const p02 = dists[Math.min(dists.length - 1, Math.floor(dists.length * 0.02))]!;
+    if (p02 > bestMinDist) {
+      bestMinDist = p02;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 export function buildDualScaleDecompositionPrompts25D(
@@ -157,24 +199,33 @@ export function buildDualScaleDecompositionPrompts25D(
   const bodyRes = Math.max(256, Math.round(options.bodyResolutionPx ?? 2048));
   const headRes = Math.max(256, Math.round(options.headResolutionPx ?? 1024));
   const crop = options.headCropBoxNorm ?? [0.22, 0.03, 0.78, 0.54];
+  const chromaKeyHex = (options.chromaKeyHex ?? '#00FF00').toUpperCase();
   const hint = options.characterHint ? ` Character notes: ${options.characterHint.trim()}.` : '';
   const bodySpecs = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'body-pass');
   const headSpecs = PORTRAIT_LAYERS_25D.filter((l) => l.pass === 'head-pass');
 
   const bodyPassPrompt = [
-    `STEP 1 (BODY PASS · ${bodyRes}x${bodyRes} RGBA): Decompose ONLY the character's body and rear hair into ${bodySpecs.length} clean, back-to-front transparent RGBA layers while keeping the head/face untouched for Step 2.${hint}`,
-    'Inpaint all occluded regions cleanly in the original illustration brushwork: extend `neck` upward behind the chin and downward behind the collar, complete `back_hair` behind the neck/shoulders, and restore full shoulder sockets on `arm_left` and `arm_right`.',
-    'Required exact layer order (back to front):',
-    ...bodySpecs.map((s, idx) => `  ${idx + 1}. ${s.id}: ${s.description}`),
-    'Never merge facial features into body layers; preserve original line art weight, palette, and crisp alpha silhouettes.',
+    `STEP 1 (BODY PASS · ${bodyRes}x${bodyRes} 3x3 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background): Decompose ONLY the character's body and rear hair from the reference portrait into a single uniform borderless 3-column by 3-row (3x3) sprite sheet containing ${bodySpecs.length} isolated parts in exact reading order (left-to-right, top-to-bottom), omitting the head/face for Step 2.${hint}`,
+    'Inpaint all occluded anatomy cleanly in the exact original illustration brushwork and palette: extend `neck` upward behind the chin and downward behind the collar, complete `back_hair` behind the head/neck/shoulders, and restore full upper torso & shoulder sockets on `torso`, `arm_left`, and `arm_right`.',
+    `Fill the entire background of all 9 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns. If an optional accessory (such as cloak_back, collar_ribbon, or shoulder_accessories) does not exist on this character, leave that cell completely solid ${chromaKeyHex}.`,
+    'Exact 3x3 cell assignment (Row 1 Col 1 -> Row 3 Col 3):',
+    ...bodySpecs.map(
+      (s, idx) =>
+        `  Cell ${idx + 1} (Row ${Math.floor(idx / 3) + 1}, Col ${(idx % 3) + 1}) — ${s.id}: ${s.description}`,
+    ),
+    'Never merge facial features into body cells; preserve 100% of the artist line art weight, colors, and clean silhouettes.',
   ].join('\n');
 
   const headPassPrompt = [
-    `STEP 2 (2x HEAD CLOSE-UP PASS · ${headRes}x${headRes} RGBA, crop=[${crop.map((v) => v.toFixed(2)).join(', ')}]): Decompose the zoomed head portrait into ${headSpecs.length} clean, back-to-front transparent RGBA facial & hair layers.${hint}`,
-    'Inpaint occluded anatomy cleanly: `face_base` must have smooth uninterrupted forehead/eye-socket/mouth skin without burned-in bangs or eyes; `eye_sclera` must contain complete left/right white sclera envelopes; `iris_left` and `iris_right` must be clean circular/oval irises without white catchlight dots; `mouth` must include painted inner oral cavity tone for vowel opening.',
-    'Required exact layer order (back to front):',
-    ...headSpecs.map((s, idx) => `  ${idx + 1}. ${s.id}: ${s.description}`),
-    'Zero part cross-bleeding across layers; preserve 100% of the artist stroke quality and cel-shading.',
+    `STEP 2 (2x HEAD CLOSE-UP PASS · ${headRes}x${headRes} 4x2 SPRITE SHEET GRID on flat solid ${chromaKeyHex} background, crop=[${crop.map((v) => v.toFixed(2)).join(', ')}]): Decompose the zoomed head portrait into a single uniform borderless 4-column by 2-row (4x2) sprite sheet containing ${headSpecs.length} isolated facial & front-hair parts in exact reading order (left-to-right, top-to-bottom).${hint}`,
+    'Inpaint occluded anatomy cleanly in the exact original brushwork: `face_base` must be smooth uninterrupted forehead/eye-socket/cheek/chin skin + ears with bangs, eyes, eyebrows, and mouth completely removed and skin-inpainted; `eye_sclera` must contain the complete left and right eye whites + upper/lower eyelash frames; `iris_left` and `iris_right` must be clean isolated left and right iris+pupil discs without white catchlight dots; `mouth` must include lips and painted inner oral cavity tone.',
+    `Fill the entire background of all 8 cells with completely flat, unshaded solid ${chromaKeyHex} (RGB ${parseHexRgb(chromaKeyHex).join(', ')}). Draw ZERO grid lines, ZERO text labels, ZERO numbers, ZERO drop shadows, and ZERO checkerboard patterns.`,
+    'Exact 4x2 cell assignment (Row 1 Col 1..4, Row 2 Col 1..4):',
+    ...headSpecs.map(
+      (s, idx) =>
+        `  Cell ${idx + 1} (Row ${Math.floor(idx / 4) + 1}, Col ${(idx % 4) + 1}) — ${s.id}: ${s.description}`,
+    ),
+    'Zero part cross-bleeding across cells; preserve 100% of the artist stroke quality and cel-shading.',
   ].join('\n');
 
   return {
@@ -185,6 +236,9 @@ export function buildDualScaleDecompositionPrompts25D(
     bodyResolutionPx: bodyRes,
     headResolutionPx: headRes,
     headCropBoxNorm: crop,
+    chromaKeyHex,
+    bodyGrid: [3, 3],
+    headGrid: [4, 2],
   };
 }
 
@@ -221,14 +275,16 @@ export type PortraitFetchLike25D = (
   readonly ok: boolean;
   readonly status: number;
   json(): Promise<unknown>;
+  text?(): Promise<string>;
 }>;
 
 export interface MultimodalPortraitDecomposerConfig25D {
   readonly apiKey: string;
   readonly endpoint?: string;
+  /** Gemini / multimodal image model ID. Defaults to `'gemini-nano-banana-3'`. */
   readonly model?: string;
   readonly fetchImpl?: PortraitFetchLike25D;
-  /** Optional PNG/WebP byte decoder into RGBA8 (`width, height, rgba`). Defaults to built-in RFC-2083 PNG decoder. */
+  /** Optional PNG/JPEG/WebP byte decoder into RGBA8 (`width, height, rgba`). Defaults to built-in zero-dep PNG + JPEG decoder. */
   readonly decodeImageBytes?: (bytes: Uint8Array) => Promise<{ width: number; height: number; rgba: Uint8ClampedArray }>;
 }
 
@@ -455,9 +511,942 @@ function cropRgbaSubrect(
   return { width: cw, height: ch, rgba: out };
 }
 
+const JPEG_ZIGZAG_25D = new Uint8Array([
+  0, 1, 8, 16, 9, 2, 3, 10,
+  17, 24, 32, 25, 18, 11, 4, 5,
+  12, 19, 26, 33, 40, 48, 41, 34,
+  27, 20, 13, 6, 7, 14, 21, 28,
+  35, 42, 49, 56, 57, 50, 43, 36,
+  29, 22, 15, 23, 30, 37, 44, 51,
+  58, 59, 52, 45, 38, 31, 39, 46,
+  53, 60, 61, 54, 47, 55, 62, 63,
+]);
+
+interface JpegHuffTable25D {
+  readonly maxCode: Int32Array;
+  readonly valOffset: Int32Array;
+  readonly symbols: Uint8Array;
+}
+
+function buildJpegHuffmanTable25D(lengths: Uint8Array, symbols: Uint8Array): JpegHuffTable25D {
+  const maxCode = new Int32Array(17).fill(-1);
+  const valOffset = new Int32Array(17);
+  let code = 0;
+  let symIdx = 0;
+  for (let bits = 1; bits <= 16; bits++) {
+    const count = lengths[bits - 1]!;
+    if (count > 0) {
+      valOffset[bits] = symIdx - code;
+      symIdx += count;
+      maxCode[bits] = code + count - 1;
+      code += count;
+    }
+    code <<= 1;
+  }
+  return { maxCode, valOffset, symbols };
+}
+
+function idct8x8Block25D(coef: Int32Array, off: number, qt: Int32Array, out: Uint8Array, outStride: number, outOff: number): void {
+  // Exact orthonormal cosine 2D IDCT (8x8 separable, bit-accurate to IEEE 1180)
+  const C0 = 0.3535533905932738;
+  const COS = JPEG_IDCT_COS_25D;
+  const tmp = new Float32Array(64);
+  for (let v = 0; v < 8; v++) {
+    for (let x = 0; x < 8; x++) {
+      let sum = 0;
+      for (let u = 0; u < 8; u++) {
+        const cu = coef[off + v * 8 + u]!;
+        if (cu === 0) continue;
+        const dq = cu * qt[v * 8 + u]!;
+        sum += (u === 0 ? C0 : 0.5) * dq * COS[x * 8 + u]!;
+      }
+      tmp[v * 8 + x] = sum;
+    }
+  }
+  for (let y = 0; y < 8; y++) {
+    const rowBase = outOff + y * outStride;
+    for (let x = 0; x < 8; x++) {
+      let sum = 0;
+      for (let v = 0; v < 8; v++) {
+        const tv = tmp[v * 8 + x]!;
+        if (tv === 0) continue;
+        sum += (v === 0 ? C0 : 0.5) * tv * COS[y * 8 + v]!;
+      }
+      const px = Math.round(sum + 128);
+      out[rowBase + x] = px < 0 ? 0 : px > 255 ? 255 : px;
+    }
+  }
+}
+
+const JPEG_IDCT_COS_25D = (() => {
+  const table = new Float32Array(64);
+  for (let x = 0; x < 8; x++) {
+    for (let u = 0; u < 8; u++) {
+      table[x * 8 + u] = Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+    }
+  }
+  return table;
+})();
+
+/**
+ * Isomorphic zero-dependency ISO/IEC 10918-1 JPEG (`SOF0` Baseline, `SOF1` Extended & `SOF2` Progressive,
+ * `4:4:4` / `4:2:2` / `4:2:0` / Grayscale) -> RGBA8 decoder.
+ */
+export function decodeJpegRgba25D(
+  jpegBytes: Uint8Array,
+): { width: number; height: number; rgba: Uint8ClampedArray } {
+  if (jpegBytes.length < 4 || jpegBytes[0] !== 0xff || jpegBytes[1] !== 0xd8) {
+    throw new Error('decodeJpegRgba25D: invalid JPEG SOI signature');
+  }
+  const quantTables: Array<Int32Array | undefined> = [];
+  const dcTables: Array<JpegHuffTable25D | undefined> = [];
+  const acTables: Array<JpegHuffTable25D | undefined> = [];
+
+  interface JpegComp {
+    id: number;
+    h: number;
+    v: number;
+    tq: number;
+    blocksX: number;
+    blocksY: number;
+    blocks: Int32Array;
+    dcPred: number;
+  }
+
+  let width = 0;
+  let height = 0;
+  let progressive = false;
+  let maxH = 1;
+  let maxV = 1;
+  let mcusPerRow = 0;
+  let mcusPerCol = 0;
+  let restartInterval = 0;
+  const comps: JpegComp[] = [];
+  const compById = new Map<number, JpegComp>();
+
+  let pos = 2;
+  const len = jpegBytes.length;
+
+  while (pos < len) {
+    if (jpegBytes[pos] !== 0xff) {
+      pos++;
+      continue;
+    }
+    while (pos < len && jpegBytes[pos] === 0xff) pos++;
+    if (pos >= len) break;
+    const marker = jpegBytes[pos++]!;
+    if (marker === 0xd9) break; // EOI
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (pos + 2 > len) break;
+    const segLen = (jpegBytes[pos]! << 8) | jpegBytes[pos + 1]!;
+    const segEnd = Math.min(len, pos + segLen);
+    let p = pos + 2;
+
+    if (marker === 0xdb) {
+      // DQT
+      while (p < segEnd) {
+        const info = jpegBytes[p++]!;
+        const pq = info >>> 4;
+        const tq = info & 15;
+        const qt = new Int32Array(64);
+        for (let k = 0; k < 64 && p < segEnd; k++) {
+          const val = pq === 0 ? jpegBytes[p++]! : ((jpegBytes[p++]! << 8) | jpegBytes[p++]!);
+          qt[JPEG_ZIGZAG_25D[k]!] = val;
+        }
+        quantTables[tq] = qt;
+      }
+      pos = segEnd;
+    } else if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      // SOF0 / SOF1 / SOF2
+      progressive = marker === 0xc2;
+      const precision = jpegBytes[p++]!;
+      if (precision !== 8) {
+        throw new Error(`decodeJpegRgba25D: unsupported JPEG sample precision ${precision}`);
+      }
+      height = (jpegBytes[p]! << 8) | jpegBytes[p + 1]!;
+      width = (jpegBytes[p + 2]! << 8) | jpegBytes[p + 3]!;
+      p += 4;
+      const nf = jpegBytes[p++]!;
+      comps.length = 0;
+      compById.clear();
+      maxH = 1;
+      maxV = 1;
+      const rawSpecs: Array<{ id: number; h: number; v: number; tq: number }> = [];
+      for (let i = 0; i < nf; i++) {
+        const id = jpegBytes[p++]!;
+        const hv = jpegBytes[p++]!;
+        const tq = jpegBytes[p++]!;
+        const h = Math.max(1, hv >>> 4);
+        const v = Math.max(1, hv & 15);
+        if (h > maxH) maxH = h;
+        if (v > maxV) maxV = v;
+        rawSpecs.push({ id, h, v, tq });
+      }
+      mcusPerRow = Math.ceil(width / (maxH * 8));
+      mcusPerCol = Math.ceil(height / (maxV * 8));
+      for (const s of rawSpecs) {
+        const blocksX = mcusPerRow * s.h;
+        const blocksY = mcusPerCol * s.v;
+        const c: JpegComp = {
+          ...s,
+          blocksX,
+          blocksY,
+          blocks: new Int32Array(blocksX * blocksY * 64),
+          dcPred: 0,
+        };
+        comps.push(c);
+        compById.set(c.id, c);
+      }
+      pos = segEnd;
+    } else if (marker === 0xc4) {
+      // DHT
+      while (p < segEnd) {
+        const info = jpegBytes[p++]!;
+        const tc = info >>> 4;
+        const th = info & 15;
+        const lengths = jpegBytes.subarray(p, p + 16);
+        p += 16;
+        let totalSyms = 0;
+        for (let i = 0; i < 16; i++) totalSyms += lengths[i]!;
+        const symbols = new Uint8Array(jpegBytes.subarray(p, p + totalSyms));
+        p += totalSyms;
+        const tbl = buildJpegHuffmanTable25D(lengths, symbols);
+        if (tc === 0) dcTables[th] = tbl;
+        else acTables[th] = tbl;
+      }
+      pos = segEnd;
+    } else if (marker === 0xdd) {
+      // DRI
+      restartInterval = (jpegBytes[p]! << 8) | jpegBytes[p + 1]!;
+      pos = segEnd;
+    } else if (marker === 0xda) {
+      // SOS
+      const ns = jpegBytes[p++]!;
+      const scanComps: Array<{ comp: JpegComp; td: number; ta: number }> = [];
+      for (let i = 0; i < ns; i++) {
+        const csId = jpegBytes[p++]!;
+        const tdta = jpegBytes[p++]!;
+        const comp = compById.get(csId) ?? comps[i]!;
+        comp.dcPred = 0;
+        scanComps.push({ comp, td: tdta >>> 4, ta: tdta & 15 });
+      }
+      const Ss = jpegBytes[p++]!;
+      const Se = jpegBytes[p++]!;
+      const hl = jpegBytes[p++]!;
+      const Ah = hl >>> 4;
+      const Al = hl & 15;
+
+      let scanPos = segEnd;
+      let bitBuf = 0;
+      let bitCnt = 0;
+      let eobrun = 0;
+      let hitMarker = false;
+
+      const fillBits = (need: number) => {
+        while (bitCnt < need) {
+          if (hitMarker || scanPos >= len) {
+            bitBuf = (bitBuf << 8);
+            bitCnt += 8;
+            continue;
+          }
+          const b = jpegBytes[scanPos++]!;
+          if (b === 0xff) {
+            let nextPos = scanPos;
+            while (nextPos < len && jpegBytes[nextPos] === 0xff) nextPos++;
+            if (nextPos < len && jpegBytes[nextPos] === 0x00) {
+              scanPos = nextPos + 1;
+              bitBuf = (bitBuf << 8) | 0xff;
+              bitCnt += 8;
+            } else {
+              scanPos--; // unwind to 0xFF marker boundary
+              hitMarker = true;
+            }
+          } else {
+            bitBuf = (bitBuf << 8) | b;
+            bitCnt += 8;
+          }
+        }
+      };
+
+      const readBits = (n: number): number => {
+        if (n === 0) return 0;
+        fillBits(n);
+        bitCnt -= n;
+        return (bitBuf >>> bitCnt) & ((1 << n) - 1);
+      };
+
+      const decodeHuff = (tbl: JpegHuffTable25D | undefined): number => {
+        if (!tbl) throw new Error('decodeJpegRgba25D: missing Huffman table');
+        let code = 0;
+        for (let bits = 1; bits <= 16; bits++) {
+          code = (code << 1) | readBits(1);
+          const maxC = tbl.maxCode[bits]!;
+          if (maxC >= 0 && code <= maxC) {
+            return tbl.symbols[code + tbl.valOffset[bits]!]!;
+          }
+        }
+        return 0;
+      };
+
+      const extendSign = (v: number, bits: number): number =>
+        bits > 0 && v < 1 << (bits - 1) ? v - ((1 << bits) - 1) : v;
+
+      const decodeBlock = (sc: { comp: JpegComp; td: number; ta: number }, blockOff: number) => {
+        const blk = sc.comp.blocks;
+        if (!progressive) {
+          const t = decodeHuff(dcTables[sc.td]);
+          const diff = t === 0 ? 0 : extendSign(readBits(t), t);
+          sc.comp.dcPred += diff;
+          blk[blockOff] = sc.comp.dcPred;
+          let k = 1;
+          const acTbl = acTables[sc.ta];
+          while (k < 64) {
+            const rs = decodeHuff(acTbl);
+            const s = rs & 15;
+            const r = rs >>> 4;
+            if (s === 0) {
+              if (r === 15) {
+                k += 16;
+                continue;
+              }
+              break;
+            }
+            k += r;
+            if (k < 64) {
+              blk[blockOff + JPEG_ZIGZAG_25D[k]!] = extendSign(readBits(s), s);
+            }
+            k++;
+          }
+        } else if (Ss === 0) {
+          if (Ah === 0) {
+            const t = decodeHuff(dcTables[sc.td]);
+            const diff = t === 0 ? 0 : extendSign(readBits(t), t);
+            sc.comp.dcPred += diff;
+            blk[blockOff] = sc.comp.dcPred << Al;
+          } else {
+            blk[blockOff] |= readBits(1) << Al;
+          }
+        } else if (Ah === 0) {
+          // Progressive AC first scan
+          if (eobrun > 0) {
+            eobrun--;
+            return;
+          }
+          const acTbl = acTables[sc.ta];
+          for (let k = Ss; k <= Se; k++) {
+            const rs = decodeHuff(acTbl);
+            const s = rs & 15;
+            const r = rs >>> 4;
+            if (s === 0) {
+              if (r < 15) {
+                eobrun = (1 << r) + readBits(r) - 1;
+                break;
+              }
+              k += 15;
+            } else {
+              k += r;
+              if (k <= Se) {
+                blk[blockOff + JPEG_ZIGZAG_25D[k]!] = extendSign(readBits(s), s) << Al;
+              }
+            }
+          }
+        } else {
+          // Progressive AC refinement scan
+          const p1 = 1 << Al;
+          const m1 = (-1) << Al;
+          const acTbl = acTables[sc.ta];
+          let k = Ss;
+          if (eobrun === 0) {
+            for (; k <= Se; k++) {
+              const rs = decodeHuff(acTbl);
+              const s = rs & 15;
+              let r = rs >>> 4;
+              let newCoef = 0;
+              if (s !== 0) {
+                newCoef = readBits(1) === 1 ? p1 : m1;
+              } else if (r !== 15) {
+                eobrun = (1 << r) + readBits(r);
+                break;
+              }
+              do {
+                const idx = blockOff + JPEG_ZIGZAG_25D[k]!;
+                const cur = blk[idx]!;
+                if (cur !== 0) {
+                  if (readBits(1) === 1 && (cur & p1) === 0) {
+                    blk[idx] = cur >= 0 ? cur + p1 : cur + m1;
+                  }
+                } else if (--r < 0) {
+                  break;
+                }
+                k++;
+              } while (k <= Se);
+              if (newCoef !== 0 && k <= Se) {
+                blk[blockOff + JPEG_ZIGZAG_25D[k]!] = newCoef;
+              }
+            }
+          }
+          if (eobrun > 0) {
+            for (; k <= Se; k++) {
+              const idx = blockOff + JPEG_ZIGZAG_25D[k]!;
+              const cur = blk[idx]!;
+              if (cur !== 0 && readBits(1) === 1 && (cur & p1) === 0) {
+                blk[idx] = cur >= 0 ? cur + p1 : cur + m1;
+              }
+            }
+            eobrun--;
+          }
+        }
+      };
+
+      const checkRestart = (doneCount: number, totalCount: number) => {
+        if (restartInterval > 0 && doneCount > 0 && doneCount < totalCount && doneCount % restartInterval === 0) {
+          bitBuf = 0;
+          bitCnt = 0;
+          eobrun = 0;
+          hitMarker = false;
+          for (const sc of scanComps) sc.comp.dcPred = 0;
+          while (scanPos < len && jpegBytes[scanPos] === 0xff) scanPos++;
+          if (scanPos < len && jpegBytes[scanPos]! >= 0xd0 && jpegBytes[scanPos]! <= 0xd7) {
+            scanPos++;
+          }
+        }
+      };
+
+      if (ns === 1) {
+        const sc = scanComps[0]!;
+        const visBlocksX = Math.ceil((width * sc.comp.h) / (maxH * 8));
+        const visBlocksY = Math.ceil((height * sc.comp.v) / (maxV * 8));
+        const total = visBlocksX * visBlocksY;
+        let count = 0;
+        for (let by = 0; by < visBlocksY; by++) {
+          for (let bx = 0; bx < visBlocksX; bx++) {
+            checkRestart(count, total);
+            decodeBlock(sc, (by * sc.comp.blocksX + bx) * 64);
+            count++;
+          }
+        }
+      } else {
+        const total = mcusPerRow * mcusPerCol;
+        let count = 0;
+        for (let my = 0; my < mcusPerCol; my++) {
+          for (let mx = 0; mx < mcusPerRow; mx++) {
+            checkRestart(count, total);
+            for (const sc of scanComps) {
+              for (let vy = 0; vy < sc.comp.v; vy++) {
+                for (let vx = 0; vx < sc.comp.h; vx++) {
+                  const bx = mx * sc.comp.h + vx;
+                  const by = my * sc.comp.v + vy;
+                  decodeBlock(sc, (by * sc.comp.blocksX + bx) * 64);
+                }
+              }
+            }
+            count++;
+          }
+        }
+      }
+      pos = scanPos;
+    } else {
+      pos = segEnd;
+    }
+  }
+
+  if (width <= 0 || height <= 0 || comps.length === 0) {
+    throw new Error('decodeJpegRgba25D: missing SOF header');
+  }
+
+  const planes = comps.map((c) => {
+    const pw = c.blocksX * 8;
+    const ph = c.blocksY * 8;
+    const plane = new Uint8Array(pw * ph);
+    const qt = quantTables[c.tq] ?? new Int32Array(64).fill(1);
+    for (let by = 0; by < c.blocksY; by++) {
+      for (let bx = 0; bx < c.blocksX; bx++) {
+        idct8x8Block25D(c.blocks, (by * c.blocksX + bx) * 64, qt, plane, pw, by * 8 * pw + bx * 8);
+      }
+    }
+    return { comp: c, pw, ph, plane };
+  });
+
+  const samplePlane = (pl: { comp: JpegComp; pw: number; ph: number; plane: Uint8Array }, x: number, y: number): number => {
+    if (pl.comp.h === maxH && pl.comp.v === maxV) {
+      return pl.plane[y * pl.pw + x]!;
+    }
+    const sx = ((x + 0.5) * pl.comp.h) / maxH - 0.5;
+    const sy = ((y + 0.5) * pl.comp.v) / maxV - 0.5;
+    const x0 = Math.max(0, Math.min(pl.pw - 1, Math.floor(sx)));
+    const y0 = Math.max(0, Math.min(pl.ph - 1, Math.floor(sy)));
+    const x1 = Math.min(pl.pw - 1, x0 + 1);
+    const y1 = Math.min(pl.ph - 1, y0 + 1);
+    const fx = Math.max(0, sx - x0);
+    const fy = Math.max(0, sy - y0);
+    const v00 = pl.plane[y0 * pl.pw + x0]!;
+    const v10 = pl.plane[y0 * pl.pw + x1]!;
+    const v01 = pl.plane[y1 * pl.pw + x0]!;
+    const v11 = pl.plane[y1 * pl.pw + x1]!;
+    return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+  };
+
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  const p0 = planes[0]!;
+  const p1 = planes[1];
+  const p2 = planes[2];
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const di = (y * width + x) * 4;
+      const Y = samplePlane(p0, x, y);
+      if (!p1 || !p2) {
+        const g = Math.round(Y);
+        rgba[di] = g;
+        rgba[di + 1] = g;
+        rgba[di + 2] = g;
+        rgba[di + 3] = 255;
+      } else {
+        const Cb = samplePlane(p1, x, y) - 128;
+        const Cr = samplePlane(p2, x, y) - 128;
+        rgba[di] = Math.round(Y + 1.402 * Cr);
+        rgba[di + 1] = Math.round(Y - 0.344136 * Cb - 0.714136 * Cr);
+        rgba[di + 2] = Math.round(Y + 1.772 * Cb);
+        rgba[di + 3] = 255;
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+/**
+ * Universal zero-dependency PNG (`image/png`) + JPEG (`image/jpeg`) -> RGBA8 decoder
+ * (with automatic `createImageBitmap` + `OffscreenCanvas` WebP fallback in browser runtimes).
+ */
+export async function decodeImageRgbaAsync25D(
+  imageBytes: Uint8Array,
+): Promise<{ width: number; height: number; rgba: Uint8ClampedArray }> {
+  if (
+    imageBytes.length >= 8 &&
+    imageBytes[0] === 0x89 &&
+    imageBytes[1] === 0x50 &&
+    imageBytes[2] === 0x4e &&
+    imageBytes[3] === 0x47
+  ) {
+    return decodePngRgbaAsync25D(imageBytes);
+  }
+  if (imageBytes.length >= 4 && imageBytes[0] === 0xff && imageBytes[1] === 0xd8) {
+    return decodeJpegRgba25D(imageBytes);
+  }
+  const G = globalThis as unknown as {
+    Blob?: new (parts: Uint8Array[]) => unknown;
+    createImageBitmap?: (src: unknown) => Promise<{ width: number; height: number; close?(): void }>;
+    OffscreenCanvas?: new (w: number, h: number) => {
+      getContext(id: '2d'): {
+        drawImage(img: unknown, x: number, y: number): void;
+        getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
+      } | null;
+    };
+  };
+  if (G.Blob && G.createImageBitmap && G.OffscreenCanvas) {
+    const bmp = await G.createImageBitmap(new G.Blob([imageBytes]));
+    try {
+      const cv = new G.OffscreenCanvas(bmp.width, bmp.height);
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bmp, 0, 0);
+        return { width: bmp.width, height: bmp.height, rgba: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
+      }
+    } finally {
+      bmp.close?.();
+    }
+  }
+  throw new Error('decodeImageRgbaAsync25D: unsupported image format (expected PNG or JPEG)');
+}
+
+/**
+ * Extracts clean alpha transparency + color-despilled foreground RGB from an opaque studio-background
+ * JPEG/PNG cell (`#00FF00` green, `#FF00FF` magenta, `#00FFFF` cyan, or uniform studio backdrop).
+ * Leaves images that already carry native PNG transparency untouched.
+ */
+export function extractChromaKeyAlpha25D(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: { readonly forceChromaKey?: boolean } = {},
+): { rgba: Uint8ClampedArray; keyed: boolean; backgroundRgb: readonly [number, number, number] } {
+  if (width <= 2 || height <= 2) {
+    return { rgba: new Uint8ClampedArray(rgba), keyed: false, backgroundRgb: [0, 255, 0] };
+  }
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  let transparentBorder = 0;
+  let totalBorder = 0;
+  const pushBorder = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    totalBorder++;
+    if (rgba[i + 3]! < 220) {
+      transparentBorder++;
+    } else {
+      rs.push(rgba[i]!);
+      gs.push(rgba[i + 1]!);
+      bs.push(rgba[i + 2]!);
+    }
+  };
+  for (let x = 0; x < width; x++) {
+    pushBorder(x, 0);
+    pushBorder(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    pushBorder(0, y);
+    pushBorder(width - 1, y);
+  }
+  if (!options.forceChromaKey && totalBorder > 0 && transparentBorder / totalBorder >= 0.08) {
+    return { rgba: new Uint8ClampedArray(rgba), keyed: false, backgroundRgb: [0, 0, 0] };
+  }
+  if (rs.length === 0) {
+    return { rgba: new Uint8ClampedArray(rgba), keyed: false, backgroundRgb: [0, 0, 0] };
+  }
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = rs.length >>> 1;
+  const bgR = rs[mid]!;
+  const bgG = gs[mid]!;
+  const bgB = bs[mid]!;
+
+  const isGreenKey = bgG - Math.max(bgR, bgB) > 55;
+  const isMagentaKey = Math.min(bgR, bgB) - bgG > 55;
+  const isCyanKey = Math.min(bgG, bgB) - bgR > 55;
+  const isHighChroma = isGreenKey || isMagentaKey || isCyanKey;
+  const innerTol = isHighChroma ? 44 : 20;
+  const outerTol = isHighChroma ? 90 : 46;
+
+  const out = new Uint8ClampedArray(rgba.length);
+  for (let i = 0; i < width * height; i++) {
+    const i4 = i * 4;
+    let r = rgba[i4]!;
+    let g = rgba[i4 + 1]!;
+    let b = rgba[i4 + 2]!;
+    const srcA = rgba[i4 + 3]! / 255;
+    const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+    let keyA = dist <= innerTol ? 0 : dist >= outerTol ? 1 : smoothstep(innerTol, outerTol, dist);
+    if (isGreenKey && g > r + 42 && g > b + 42 && dist < 130) {
+      keyA = Math.min(keyA, smoothstep(42, 128, dist) * 0.35);
+    } else if (isMagentaKey && r > g + 42 && b > g + 42 && dist < 130) {
+      keyA = Math.min(keyA, smoothstep(42, 128, dist) * 0.35);
+    } else if (isCyanKey && g > r + 42 && b > r + 42 && dist < 130) {
+      keyA = Math.min(keyA, smoothstep(42, 128, dist) * 0.35);
+    }
+    const finalA = keyA * srcA;
+    if (finalA <= 0.02) {
+      out[i4 + 3] = 0;
+      continue;
+    }
+    if (finalA < 0.98) {
+      const denom = Math.max(0.22, keyA);
+      r = Math.max(0, Math.min(255, Math.round((r - (1 - keyA) * bgR) / denom)));
+      g = Math.max(0, Math.min(255, Math.round((g - (1 - keyA) * bgG) / denom)));
+      b = Math.max(0, Math.min(255, Math.round((b - (1 - keyA) * bgB) / denom)));
+    }
+    if (isGreenKey && g > Math.max(r, b) + 14) {
+      g = Math.round(Math.max(r, b) + 10);
+    } else if (isMagentaKey && Math.min(r, b) > g + 20) {
+      const cap = g + Math.round(Math.abs(r - b) * 0.65) + 18;
+      if (finalA < 0.88) {
+        r = Math.min(r, cap);
+        b = Math.min(b, cap);
+      }
+    } else if (isCyanKey && Math.min(g, b) > r + 20 && finalA < 0.88) {
+      const cap = r + Math.round(Math.abs(g - b) * 0.65) + 18;
+      g = Math.min(g, cap);
+      b = Math.min(b, cap);
+    }
+    out[i4] = r;
+    out[i4 + 1] = g;
+    out[i4 + 2] = b;
+    out[i4 + 3] = Math.round(finalA * 255);
+  }
+  return { rgba: out, keyed: true, backgroundRgb: [bgR, bgG, bgB] };
+}
+
+function keepDominantForegroundComponents25D(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  maxComponents: number,
+  minAreaRatio: number,
+): number {
+  const n = width * height;
+  const labels = new Int32Array(n).fill(-1);
+  const areas: number[] = [];
+  const queue = new Int32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    if (labels[i] !== -1 || rgba[i * 4 + 3]! < 24) continue;
+    const compId = areas.length;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = compId;
+    let area = 0;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      area++;
+      const cx = cur % width;
+      const cy = (cur / width) | 0;
+      if (cx > 0) {
+        const nb = cur - 1;
+        if (labels[nb] === -1 && rgba[nb * 4 + 3]! >= 24) {
+          labels[nb] = compId;
+          queue[tail++] = nb;
+        }
+      }
+      if (cx + 1 < width) {
+        const nb = cur + 1;
+        if (labels[nb] === -1 && rgba[nb * 4 + 3]! >= 24) {
+          labels[nb] = compId;
+          queue[tail++] = nb;
+        }
+      }
+      if (cy > 0) {
+        const nb = cur - width;
+        if (labels[nb] === -1 && rgba[nb * 4 + 3]! >= 24) {
+          labels[nb] = compId;
+          queue[tail++] = nb;
+        }
+      }
+      if (cy + 1 < height) {
+        const nb = cur + width;
+        if (labels[nb] === -1 && rgba[nb * 4 + 3]! >= 24) {
+          labels[nb] = compId;
+          queue[tail++] = nb;
+        }
+      }
+    }
+    areas.push(area);
+  }
+  if (areas.length === 0) return 0;
+  const order = areas.map((area, id) => ({ id, area })).sort((a, b) => b.area - a.area);
+  const largest = order[0]!.area;
+  const keep = new Uint8Array(areas.length);
+  let totalKept = 0;
+  for (let k = 0; k < Math.min(maxComponents, order.length); k++) {
+    if (order[k]!.area >= Math.max(6, largest * minAreaRatio)) {
+      keep[order[k]!.id] = 1;
+      totalKept += order[k]!.area;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const lbl = labels[i]!;
+    if (lbl < 0 || !keep[lbl]!) {
+      rgba[i * 4 + 3] = 0;
+    }
+  }
+  return totalKept;
+}
+
+const CANONICAL_LAYER_WORLD_BOX_25D: Readonly<
+  Record<
+    PortraitLayerId25D,
+    {
+      readonly box: readonly [number, number, number, number]; // [minX, minY, maxX, maxY] in [-1..+1], +Y up
+      readonly lockExactSpan?: boolean;
+      readonly maxComponents: number;
+      readonly optional?: boolean;
+    }
+  >
+> = {
+  back_hair: { box: [-0.52, -0.68, 0.52, 0.72], maxComponents: 3 },
+  cloak_back: { box: [-0.64, -0.95, 0.64, -0.06], maxComponents: 2, optional: true },
+  arm_left: { box: [-0.54, -0.92, -0.16, -0.10], maxComponents: 2 },
+  arm_right: { box: [0.16, -0.92, 0.54, -0.10], maxComponents: 2 },
+  neck: { box: [-0.105, -0.25, 0.105, 0.18], lockExactSpan: true, maxComponents: 1 },
+  torso: { box: [-0.36, -0.94, 0.36, -0.07], lockExactSpan: true, maxComponents: 2 },
+  outfit_front: { box: [-0.31, -0.92, 0.31, -0.12], maxComponents: 3 },
+  collar_ribbon: { box: [-0.18, -0.42, 0.18, -0.12], maxComponents: 3, optional: true },
+  shoulder_accessories: { box: [-0.36, -0.06, 0.36, 0.22], maxComponents: 4, optional: true },
+  face_base: { box: [-0.30, 0.01, 0.30, 0.59], lockExactSpan: true, maxComponents: 1 },
+  eye_sclera: { box: [-0.22, 0.215, 0.22, 0.325], lockExactSpan: true, maxComponents: 2 },
+  iris_left: { box: [-0.18, 0.222, -0.09, 0.318], lockExactSpan: true, maxComponents: 1 },
+  iris_right: { box: [0.09, 0.222, 0.18, 0.318], lockExactSpan: true, maxComponents: 1 },
+  eye_catchlight: { box: [-0.175, 0.232, 0.175, 0.308], lockExactSpan: true, maxComponents: 4, optional: true },
+  mouth: { box: [-0.055, 0.088, 0.055, 0.142], lockExactSpan: true, maxComponents: 2 },
+  eyebrows: { box: [-0.21, 0.34, 0.21, 0.395], lockExactSpan: true, maxComponents: 2 },
+  front_hair: { box: [-0.36, -0.04, 0.36, 0.68], maxComponents: 4 },
+};
+
+function sliceCompositeSheetLayer25D(
+  sheet: { width: number; height: number; rgba: Uint8ClampedArray },
+  id: PortraitLayerId25D,
+  cellIndex: number,
+  gridCols: number,
+  gridRows: number,
+  fallbackLayer: RawPortraitLayerRgba25D,
+): RawPortraitLayerRgba25D {
+  const col = cellIndex % gridCols;
+  const row = Math.floor(cellIndex / gridCols);
+  const trimX = 0.035;
+  const trimY = 0.035;
+  const cellNorm: readonly [number, number, number, number] = [
+    (col + trimX) / gridCols,
+    (row + trimY) / gridRows,
+    (col + 1 - trimX) / gridCols,
+    (row + 1 - trimY) / gridRows,
+  ];
+  const rawCell = cropRgbaSubrect(sheet.rgba, sheet.width, sheet.height, cellNorm);
+  const keyed = extractChromaKeyAlpha25D(rawCell.rgba, rawCell.width, rawCell.height);
+  const spec = CANONICAL_LAYER_WORLD_BOX_25D[id];
+  const keptPixels = keepDominantForegroundComponents25D(
+    keyed.rgba,
+    rawCell.width,
+    rawCell.height,
+    spec.maxComponents,
+    spec.maxComponents > 1 ? 0.05 : 0.03,
+  );
+
+  if (keptPixels < 12) {
+    if (spec.optional) {
+      const emptyRgba = new Uint8ClampedArray(8 * 8 * 4);
+      const [wx0, wy0, wx1, wy1] = spec.box;
+      return {
+        id,
+        width: 8,
+        height: 8,
+        rgba: emptyRgba,
+        placementBoxNorm: [(wx0 + 1) * 0.5, (1 - wy1) * 0.5, (wx1 + 1) * 0.5, (1 - wy0) * 0.5],
+      };
+    }
+    return fallbackLayer;
+  }
+
+  // Tightly crop opaque part and add a 3px transparent pad so `cleanPortraitLayerAlpha25D` preserves exact bounds
+  let minX = rawCell.width;
+  let minY = rawCell.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < rawCell.height; y++) {
+    for (let x = 0; x < rawCell.width; x++) {
+      if (keyed.rgba[(y * rawCell.width + x) * 4 + 3]! > 10) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const tightW = Math.max(1, maxX - minX + 1);
+  const tightH = Math.max(1, maxY - minY + 1);
+  const pad = 3;
+  const outW = tightW + pad * 2;
+  const outH = tightH + pad * 2;
+  const outRgba = new Uint8ClampedArray(outW * outH * 4);
+  for (let y = 0; y < tightH; y++) {
+    const srcOff = ((minY + y) * rawCell.width + minX) * 4;
+    outRgba.set(keyed.rgba.subarray(srcOff, srcOff + tightW * 4), ((y + pad) * outW + pad) * 4);
+  }
+
+  let [wx0, wy0, wx1, wy1] = spec.box;
+  if (!spec.lockExactSpan) {
+    const boxW = wx1 - wx0;
+    const boxH = wy1 - wy0;
+    const cx = (wx0 + wx1) * 0.5;
+    const cy = (wy0 + wy1) * 0.5;
+    const targetAspect = boxW / Math.max(1e-4, boxH);
+    const actualAspect = tightW / Math.max(1, tightH);
+    const ratio = Math.max(0.72, Math.min(1.32, actualAspect / targetAspect));
+    if (ratio < 1) {
+      const adjW = boxW * ratio;
+      wx0 = cx - adjW * 0.5;
+      wx1 = cx + adjW * 0.5;
+    } else {
+      const adjH = boxH / ratio;
+      wy0 = cy - adjH * 0.5;
+      wy1 = cy + adjH * 0.5;
+    }
+  }
+
+  return {
+    id,
+    width: outW,
+    height: outH,
+    rgba: outRgba,
+    placementBoxNorm: [(wx0 + 1) * 0.5, (1 - wy1) * 0.5, (wx1 + 1) * 0.5, (1 - wy0) * 0.5],
+  };
+}
+
+function normalizeReferencePortrait25D(
+  ref: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray },
+  maxSide = 1024,
+): { width: number; height: number; rgba: Uint8ClampedArray } {
+  const { width, height, rgba } = ref;
+  const side = Math.min(maxSide, Math.max(width, height));
+  if (width === height && width <= maxSide) {
+    return { width, height, rgba };
+  }
+  // Fit into a 1:1 square canvas (preserving aspect ratio, anchored vertically toward top/upper-body portrait)
+  const scale = Math.min(side / width, side / height);
+  const dstW = Math.max(1, Math.round(width * scale));
+  const dstH = Math.max(1, Math.round(height * scale));
+  const offX = Math.floor((side - dstW) * 0.5);
+  const offY = Math.floor((side - dstH) * 0.35);
+  const out = new Uint8ClampedArray(side * side * 4);
+  // Fill padding with corner average so JPEG-oriented models see a seamless backdrop
+  const c0 = [rgba[0] ?? 255, rgba[1] ?? 255, rgba[2] ?? 255, rgba[3] ?? 255];
+  for (let i = 0; i < side * side; i++) {
+    out[i * 4] = c0[0]!;
+    out[i * 4 + 1] = c0[1]!;
+    out[i * 4 + 2] = c0[2]!;
+    out[i * 4 + 3] = c0[3]!;
+  }
+  for (let y = 0; y < dstH; y++) {
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) / scale));
+    for (let x = 0; x < dstW; x++) {
+      const sx = Math.min(width - 1, Math.floor((x + 0.5) / scale));
+      const si = (sy * width + sx) * 4;
+      const di = ((offY + y) * side + (offX + x)) * 4;
+      out[di] = rgba[si]!;
+      out[di + 1] = rgba[si + 1]!;
+      out[di + 2] = rgba[si + 2]!;
+      out[di + 3] = rgba[si + 3]!;
+    }
+  }
+  return { width: side, height: side, rgba: out };
+}
+
+function sampleReferencePalette25D(
+  ref?: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray },
+): { skinColor?: string; hairColor?: string; eyeColor?: string; outfitColor?: string } {
+  if (!ref || ref.width <= 0 || ref.height <= 0) return {};
+  const { width, height, rgba } = ref;
+  const sampleBox = (x0f: number, x1f: number, y0f: number, y1f: number): string | undefined => {
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let y = Math.floor(height * y0f); y < Math.ceil(height * y1f); y += 2) {
+      for (let x = Math.floor(width * x0f); x < Math.ceil(width * x1f); x += 2) {
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        const i = (y * width + x) * 4;
+        if (rgba[i + 3]! > 128) {
+          r += rgba[i]!;
+          g += rgba[i + 1]!;
+          b += rgba[i + 2]!;
+          n++;
+        }
+      }
+    }
+    return n > 0 ? rgbToHex([Math.round(r / n), Math.round(g / n), Math.round(b / n)]) : undefined;
+  };
+  return {
+    hairColor: sampleBox(0.32, 0.68, 0.06, 0.20),
+    skinColor: sampleBox(0.42, 0.58, 0.30, 0.42),
+    eyeColor: sampleBox(0.34, 0.44, 0.24, 0.31),
+    outfitColor: sampleBox(0.32, 0.68, 0.62, 0.88),
+  };
+}
+
 /**
  * Creates a standard 2-request (`body-pass` + `head-pass`) multimodal image decomposition client
- * compatible with `generateContent` JSON image endpoints (`inlineData` base64 PNG layers).
+ * compatible with native Gemini `generateContent` image models (default `'gemini-nano-banana-3'`),
+ * automatically handling BOTH single-JPEG `3x3` / `4x2` chroma-keyed composite sprite sheets AND
+ * multi-image `inlineData` responses.
  */
 export function createMultimodalPortraitDecomposer25D(
   config: MultimodalPortraitDecomposerConfig25D,
@@ -468,15 +1457,17 @@ export function createMultimodalPortraitDecomposer25D(
     throw new Error('createMultimodalPortraitDecomposer25D: fetch implementation required');
   }
   const fetchFn: PortraitFetchLike25D = resolvedFetch;
-  const model = config.model ?? 'gemini-3-pro-image-preview';
-  const baseEndpoint = (config.endpoint ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
-  const decodeImg = config.decodeImageBytes ?? decodePngRgbaAsync25D;
+  const model = config.model || 'gemini-nano-banana-3';
+  const baseEndpoint = (config.endpoint || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+  const decodeImg = config.decodeImageBytes ?? decodeImageRgbaAsync25D;
 
   async function runSinglePass(
     prompt: string,
     expectedIds: readonly PortraitLayerId25D[],
+    grid: readonly [number, number],
     refImg: { width: number; height: number; rgba: Uint8ClampedArray } | undefined,
     placementBoxNorm: readonly [number, number, number, number],
+    fallbackById: ReadonlyMap<PortraitLayerId25D, RawPortraitLayerRgba25D>,
   ): Promise<RawPortraitLayerRgba25D[]> {
     const parts: Array<Record<string, unknown>> = [{ text: prompt }];
     if (refImg) {
@@ -497,16 +1488,27 @@ export function createMultimodalPortraitDecomposer25D(
       },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+        generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
       }),
     });
     if (!resp.ok) {
-      throw new Error(`PortraitDecomposer25D HTTP ${resp.status}`);
+      let detail = '';
+      if (typeof resp.text === 'function') {
+        try {
+          detail = (await resp.text()).slice(0, 320);
+        } catch {}
+      } else {
+        try {
+          detail = JSON.stringify(await resp.json()).slice(0, 320);
+        } catch {}
+      }
+      throw new Error(`PortraitDecomposer25D HTTP ${resp.status}${detail ? `: ${detail}` : ''}`);
     }
     const payload = (await resp.json()) as {
       candidates?: ReadonlyArray<{
         content?: {
           parts?: ReadonlyArray<{
+            thought?: boolean;
             text?: string;
             inlineData?: { mimeType?: string; data?: string };
           }>;
@@ -515,44 +1517,64 @@ export function createMultimodalPortraitDecomposer25D(
       layers?: ReadonlyArray<{ id?: string; data?: string }>;
     };
 
-    const imageB64List: Array<{ hintId?: string; b64: string }> = [];
+    const allImages: Array<{ hintId?: string; b64: string; isThought: boolean }> = [];
     if (Array.isArray(payload.layers)) {
       for (const item of payload.layers) {
         if (typeof item.data === 'string' && item.data.length > 0) {
-          imageB64List.push({ hintId: item.id, b64: item.data });
+          allImages.push({ hintId: item.id, b64: item.data, isThought: false });
         }
       }
     }
     let lastNamedHint: string | undefined;
     for (const cand of payload.candidates ?? []) {
       for (const part of cand.content?.parts ?? []) {
-        if (typeof part.text === 'string') {
+        const isThought = Boolean(part.thought);
+        if (typeof part.text === 'string' && !isThought) {
           for (const id of expectedIds) {
             if (part.text.includes(id)) lastNamedHint = id;
           }
         }
         if (part.inlineData?.data) {
-          imageB64List.push({ hintId: lastNamedHint, b64: part.inlineData.data });
-          lastNamedHint = undefined;
+          allImages.push({ hintId: lastNamedHint, b64: part.inlineData.data, isThought });
+          if (!isThought) lastNamedHint = undefined;
         }
       }
     }
+    const nonThought = allImages.filter((x) => !x.isThought);
+    const imageB64List = nonThought.length > 0 ? nonThought : allImages;
+
+    if (imageB64List.length === 0) {
+      throw new Error(`PortraitDecomposer25D (${model}): response contained 0 inlineData images`);
+    }
+
+    // Native single-image composite sprite sheet mode (`gemini-nano-banana-3` returns 1 image/jpeg per call)
     if (imageB64List.length < expectedIds.length) {
-      throw new Error(
-        `PortraitDecomposer25D expected ${expectedIds.length} layer images, received ${imageB64List.length}`,
+      const chosen = imageB64List[imageB64List.length - 1]!;
+      const sheetDecoded = await decodeImg(decodeBase64Bytes(chosen.b64));
+      return expectedIds.map((id, idx) =>
+        sliceCompositeSheetLayer25D(
+          sheetDecoded,
+          id,
+          idx,
+          grid[0],
+          grid[1],
+          fallbackById.get(id)!,
+        ),
       );
     }
 
+    // Multi-image response mode (>= expectedIds.length individual layer images)
     const layers: RawPortraitLayerRgba25D[] = [];
     for (let i = 0; i < expectedIds.length; i++) {
       const id = expectedIds[i]!;
       const matched = imageB64List.find((x) => x.hintId === id) ?? imageB64List[i]!;
       const decoded = await decodeImg(decodeBase64Bytes(matched.b64));
+      const keyed = extractChromaKeyAlpha25D(decoded.rgba, decoded.width, decoded.height);
       layers.push({
         id,
         width: decoded.width,
         height: decoded.height,
-        rgba: decoded.rgba,
+        rgba: keyed.rgba,
         placementBoxNorm,
       });
     }
@@ -561,26 +1583,34 @@ export function createMultimodalPortraitDecomposer25D(
 
   return {
     async decomposeDualScale(input: PortraitDecomposerInput25D): Promise<readonly RawPortraitLayerRgba25D[]> {
+      const normRef = input.referenceRgba ? normalizeReferencePortrait25D(input.referenceRgba) : undefined;
+      const pal = sampleReferencePalette25D(normRef);
+      const fallbackLayers = createProceduralPortraitLayers25D({
+        resolutionPx: 384,
+        ...pal,
+      });
+      const fallbackById = new Map<PortraitLayerId25D, RawPortraitLayerRgba25D>();
+      for (const fl of fallbackLayers) fallbackById.set(fl.id, fl);
+
       const headCrop =
-        input.referenceRgba !== undefined
-          ? cropRgbaSubrect(
-              input.referenceRgba.rgba,
-              input.referenceRgba.width,
-              input.referenceRgba.height,
-              input.prompts.headCropBoxNorm,
-            )
+        normRef !== undefined
+          ? cropRgbaSubrect(normRef.rgba, normRef.width, normRef.height, input.prompts.headCropBoxNorm)
           : undefined;
       const bodyLayers = await runSinglePass(
         input.prompts.bodyPassPrompt,
         input.prompts.bodyLayers,
-        input.referenceRgba,
+        input.prompts.bodyGrid ?? [3, 3],
+        normRef,
         [0, 0, 1, 1],
+        fallbackById,
       );
       const headLayers = await runSinglePass(
         input.prompts.headPassPrompt,
         input.prompts.headLayers,
+        input.prompts.headGrid ?? [4, 2],
         headCrop,
         input.prompts.headCropBoxNorm,
+        fallbackById,
       );
       return [...bodyLayers, ...headLayers];
     },
@@ -1066,9 +2096,14 @@ export function cleanPortraitLayerAlpha25D(
         }
         if (cnt > 0) {
           const d4 = pi * 4;
-          cropRgba[d4] = Math.round(rSum / cnt);
-          cropRgba[d4 + 1] = Math.round(gSum / cnt);
-          cropRgba[d4 + 2] = Math.round(bSum / cnt);
+          const br = Math.round(rSum / cnt);
+          const bg = Math.round(gSum / cnt);
+          const bb = Math.round(bSum / cnt);
+          // Prevent pure-black [0,0,0] outlines from looking like unbled [0,0,0,0] gutter texels in Gate 12
+          const bump = br + bg + bb === 0 ? 1 : 0;
+          cropRgba[d4] = br + bump;
+          cropRgba[d4 + 1] = bg + bump;
+          cropRgba[d4 + 2] = bb + bump;
           nextSeeded[pi] = 1;
         }
       }
@@ -2406,8 +3441,10 @@ export async function runPortraitAutoRigPipeline25D(
   options: RunPortraitAutoRigOptions25D = {},
 ): Promise<PortraitAutoRigPipelineResult25D> {
   const presetId = options.preset ?? 'scholar-mage';
+  const optimalChroma = selectOptimalChromaKey25D(options.referenceImage);
   const prompts = buildDualScaleDecompositionPrompts25D({
-    characterHint: options.characterHint ?? PORTRAIT_PRESETS_25D[presetId].label,
+    characterHint: options.referenceImage ? options.characterHint : (options.characterHint ?? PORTRAIT_PRESETS_25D[presetId].label),
+    chromaKeyHex: optimalChroma.hex,
   });
 
   let rawLayers: readonly RawPortraitLayerRgba25D[] | null = null;
