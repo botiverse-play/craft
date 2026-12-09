@@ -20,7 +20,7 @@ import {
 import { encodePngRgba } from '../src/pixel.ts';
 
 test('v0.11.1 applyOpticalAnchorStack25D keeps face_base & torso 100% smooth without 12x12 spatial mosaic blocks', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.2');
   const layers = createProceduralPortraitLayers25D({ resolutionPx: 256 });
   const bundle0 = packPortraitBundle25D(layers, { name: 'SmoothCheck', preset: 'scholar-mage' });
   const refPose = renderPortraitPoseRgba25D(bundle0, {}, { width: 512, height: 512 });

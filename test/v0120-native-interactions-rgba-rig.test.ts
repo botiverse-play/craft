@@ -235,7 +235,7 @@ function buildSynthetic3x4NativeInteractionsFixture() {
 }
 
 test('v0.12.0 Interactions API aspect-ratio framing, alpha < 20 noise floor & zero-backdrop-word prompts', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.1');
+  assert.equal(CRAFT_CLI_VERSION, '0.12.2');
   assert.equal(GEMINI_INTERACTIONS_API_REVISION_25D, '2026-05-20');
   assert.equal(NATIVE_ALPHA_NOISE_FLOOR_25D, 20);
   assert.equal(PORTRAIT_EXTENDED_LAYERS_25D.length, 19);

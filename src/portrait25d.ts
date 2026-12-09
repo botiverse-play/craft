@@ -6301,6 +6301,30 @@ export interface EyeSocketApertureLayout25D {
   readonly rightApRy?: number;
   readonly leftTiltY?: number;
   readonly rightTiltY?: number;
+  readonly leftUpperContour?: readonly number[];
+  readonly rightUpperContour?: readonly number[];
+}
+
+function computeDefaultUpperLashContourCols25D(
+  cy: number,
+  eApRx: number,
+  eApRy: number,
+  eCurtainRx: number,
+  tiltY: number,
+): number[] {
+  const cols = 9;
+  const out = new Array<number>(cols);
+  for (let c = 0; c < cols; c++) {
+    const tx = c / (cols - 1);
+    const signedX = (tx - 0.5) * 2;
+    const canthusShift = signedX * tiltY * 0.35;
+    const inAp = clamp01((1 - Math.abs(signedX) * (eCurtainRx / Math.max(1e-4, eApRx))) * 1.15);
+    const scleraBow = Math.pow(inAp, 0.75) * Math.pow(Math.max(0, Math.cos(signedX * Math.PI * 0.5)), 0.76);
+    const minOpenY = cy + canthusShift + eApRy * (0.01 + 0.96 * scleraBow);
+    const wideBow = Math.pow(Math.max(0, Math.cos(signedX * Math.PI * 0.45)), 0.86);
+    out[c] = Math.max(minOpenY, cy + canthusShift + eApRy * (0.04 + 0.96 * wideBow));
+  }
+  return out;
 }
 
 function synthesizeEyeApertureMesh25D(
@@ -6347,6 +6371,7 @@ function synthesizeEyeApertureMesh25D(
     eCurtainRx: number;
     eCurtainRy: number;
     tiltY: number;
+    upperContour: readonly number[];
   }> = [
     {
       cx: leftEyeCenter[0],
@@ -6359,6 +6384,15 @@ function synthesizeEyeApertureMesh25D(
       eCurtainRx: Math.min(curtainRx, (layout.leftApRx ?? apRx) * 1.52),
       eCurtainRy: Math.max(curtainRy * 0.82, (layout.leftApRy ?? apRy) * 1.68),
       tiltY: layout.leftTiltY ?? 0,
+      upperContour:
+        layout.leftUpperContour ??
+        computeDefaultUpperLashContourCols25D(
+          leftEyeCenter[1],
+          layout.leftApRx ?? apRx,
+          layout.leftApRy ?? apRy,
+          Math.min(curtainRx, (layout.leftApRx ?? apRx) * 1.52),
+          layout.leftTiltY ?? 0,
+        ),
     },
     {
       cx: rightEyeCenter[0],
@@ -6371,6 +6405,15 @@ function synthesizeEyeApertureMesh25D(
       eCurtainRx: Math.min(curtainRx, (layout.rightApRx ?? apRx) * 1.52),
       eCurtainRy: Math.max(curtainRy * 0.82, (layout.rightApRy ?? apRy) * 1.68),
       tiltY: layout.rightTiltY ?? 0,
+      upperContour:
+        layout.rightUpperContour ??
+        computeDefaultUpperLashContourCols25D(
+          rightEyeCenter[1],
+          layout.rightApRx ?? apRx,
+          layout.rightApRy ?? apRy,
+          Math.min(curtainRx, (layout.rightApRx ?? apRx) * 1.52),
+          layout.rightTiltY ?? 0,
+        ),
     },
   ];
   for (let ei = 0; ei < 2; ei++) {
@@ -6406,17 +6449,18 @@ function synthesizeEyeApertureMesh25D(
       // Inside `|wx - cx| <= eApRx` open the almond lower rim; outside clamp together to mask horizontal gaze overflow!
       const inAp = clamp01((1 - Math.abs(signedX) * (e.eCurtainRx / Math.max(1e-4, e.eApRx))) * 1.15);
       const openBow = Math.pow(inAp, 0.78) * softArch;
-      const yLowerOpen = e.cy + canthusShift - e.eApRy * (0.04 + 0.94 * openBow);
-      const yClosed = e.cy + canthusShift - e.eApRy * (0.06 + 0.36 * openBow);
-      const yBotAnchor = e.cy - e.eCurtainRy;
+      const sleepBow = Math.cos(signedX * Math.PI * 0.44);
+      const yLowerOpen = e.cy + canthusShift - e.eApRy * (0.04 + 0.98 * openBow);
+      const yClosed = e.cy + canthusShift - e.eApRy * (0.18 + 0.64 * sleepBow);
+      const yBotAnchor = e.cy - Math.max(e.eCurtainRy, e.eApRy * 1.85);
       const uLoc = tileU0 + tx * (tileU1 - tileU0);
 
       // Row 0 of Lower Strip = Lower Eyelid Rim (`vLoc = 0.65`)
+      // Anatomically stationary during pure blink (upper lid sweeps all the way down to meet it); rises gently on `smile`!
       const vRim = lowBase + c;
       setVert(vRim, wx, yLowerOpen, uLoc, 0.65, 0.0);
-      // At blink = 1, lower rim rises slightly (`+0.04 * eApRy` overlap behind upper lash)
-      blinkArr[vRim * 2 + 1] = yClosed + e.eApRy * 0.04 - yLowerOpen;
-      smile[vRim * 2 + 1] = e.eApRy * 0.22 * openBow;
+      blinkArr[vRim * 2 + 1] = 0;
+      smile[vRim * 2 + 1] = e.eApRy * 0.18 * openBow;
 
       // Row 1 of Lower Strip = Cheek Base Anchor (`vLoc = 0.97`)
       const vBot = lowBase + cols + c;
@@ -6430,29 +6474,28 @@ function synthesizeEyeApertureMesh25D(
       tris.push(tl, bl, tr, tr, bl, br);
     }
 
-    // 2b. Upper Eyelid Skin Curtain + Curved Dark Upper Eyelash Arch (`2 x 9` verts, drawn LAST!)
+    // 2b. Constant-Thickness Parallel-Ribbon Upper Eyelid Skin Curtain + Smooth Sleeping Crescent (`2 x 9` verts, drawn LAST!)
     const upBase = cursor;
     cursor += cols * 2;
+    const lidRibbonH = Math.max(e.eCurtainRy, e.eApRy * 2.72);
     for (let c = 0; c < cols; c++) {
       const tx = c / (cols - 1);
       const signedX = (tx - 0.5) * 2;
-      const arch = Math.cos(signedX * Math.PI * 0.5);
-      const softArch = Math.pow(Math.max(0, arch), 0.76);
       const wx = e.cx + signedX * e.eCurtainRx;
       const canthusShift = signedX * e.tiltY * 0.35;
-      const inAp = clamp01((1 - Math.abs(signedX) * (e.eCurtainRx / Math.max(1e-4, e.eApRx))) * 1.15);
-      const openBow = Math.pow(inAp, 0.75) * softArch;
-      const yTopAnchor = e.cy + e.eCurtainRy;
-      const yUpperOpen = e.cy + canthusShift + e.eApRy * (0.02 + 0.98 * openBow);
-      const yClosed = e.cy + canthusShift - e.eApRy * (0.08 + 0.40 * openBow);
+      const sleepBow = Math.cos(signedX * Math.PI * 0.44);
+      const yUpperOpen = e.upperContour[c]!;
+      const yTopAnchor = yUpperOpen + lidRibbonH;
+      const yClosed = e.cy + canthusShift - e.eApRy * (0.24 + 0.72 * sleepBow);
+      const yTopClosed = yClosed + lidRibbonH * 1.03;
       const uLoc = tileU0 + tx * (tileU1 - tileU0);
 
-      // Row 0 of Upper Strip = Upper Socket / Brow-Bone Skin Anchor (`vLoc = 0.28`)
+      // Row 0 of Upper Strip = Parallel Upper Socket Anchor (`vLoc = 0.28`) — moves uniformly with Row 1 so eyelash curvature never kinks!
       const vTop = upBase + c;
       setVert(vTop, wx, yTopAnchor, uLoc, 0.28, 0.0);
-      blinkArr[vTop * 2 + 1] = -e.eApRy * 0.08 * openBow;
+      blinkArr[vTop * 2 + 1] = yTopClosed - yTopAnchor;
 
-      // Row 1 of Upper Strip = Curved Upper Eyelash Arch (`vLoc = 0.58`) -> sweeps smoothly down to `yClosed`!
+      // Row 1 of Upper Strip = Contour-Fitted Upper Eyelash Arch (`vLoc = 0.58`) -> sweeps smoothly down to `yClosed`!
       const vLash = upBase + cols + c;
       setVert(vLash, wx, yUpperOpen, uLoc, 0.58, 0.0);
       blinkArr[vLash * 2 + 1] = yClosed - yUpperOpen;
@@ -8148,6 +8191,16 @@ function measureEyeScleraAnatomy25D(
 
   const hasMeasuredL = lCnt >= 12 && lMaxX > lMinX + 0.01 && lMaxY > lMinY + 0.008;
   const hasMeasuredR = rCnt >= 12 && rMaxX > rMinX + 0.01 && rMaxY > rMinY + 0.008;
+  const validIrL = irLRect[2] - irLRect[0] > 0.008 && irLRect[2] - irLRect[0] < 0.45 && irLRect[3] - irLRect[1] < 0.45;
+  const validIrR = irRRect[2] - irRRect[0] > 0.008 && irRRect[2] - irRRect[0] < 0.45 && irRRect[3] - irRRect[1] < 0.45;
+  if (hasMeasuredL && validIrL) {
+    lMinY = Math.min(lMinY, irLRect[1]);
+    lMaxY = Math.max(lMaxY, irLRect[3]);
+  }
+  if (hasMeasuredR && validIrR) {
+    rMinY = Math.min(rMinY, irRRect[1]);
+    rMaxY = Math.max(rMaxY, irRRect[3]);
+  }
 
   const leftEyeCenter: readonly [number, number] = hasMeasuredL
     ? [(lMinX + lMaxX) * 0.5, (lMinY + lMaxY) * 0.5]
@@ -8383,6 +8436,7 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
     eCurtainRx: number;
     eCurtainRy: number;
     tiltY: number;
+    upperContour: readonly number[];
   }> = [
     {
       cx: leftEyeCenter[0],
@@ -8394,6 +8448,15 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
       eCurtainRx: Math.min(curtainRx, (layout.leftApRx ?? apRx) * 1.52),
       eCurtainRy: Math.max(curtainRy * 0.82, (layout.leftApRy ?? apRy) * 1.68),
       tiltY: layout.leftTiltY ?? 0,
+      upperContour:
+        layout.leftUpperContour ??
+        computeDefaultUpperLashContourCols25D(
+          leftEyeCenter[1],
+          layout.leftApRx ?? apRx,
+          layout.leftApRy ?? apRy,
+          Math.min(curtainRx, (layout.leftApRx ?? apRx) * 1.52),
+          layout.leftTiltY ?? 0,
+        ),
     },
     {
       cx: rightEyeCenter[0],
@@ -8405,12 +8468,36 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
       eCurtainRx: Math.min(curtainRx, (layout.rightApRx ?? apRx) * 1.52),
       eCurtainRy: Math.max(curtainRy * 0.82, (layout.rightApRy ?? apRy) * 1.68),
       tiltY: layout.rightTiltY ?? 0,
+      upperContour:
+        layout.rightUpperContour ??
+        computeDefaultUpperLashContourCols25D(
+          rightEyeCenter[1],
+          layout.rightApRx ?? apRx,
+          layout.rightApRy ?? apRy,
+          Math.min(curtainRx, (layout.rightApRx ?? apRx) * 1.52),
+          layout.rightTiltY ?? 0,
+        ),
     },
   ];
 
   for (const e of eyes) {
     const px0 = Math.max(1, Math.floor(e.tileU0 * W));
     const px1 = Math.min(W - 2, Math.ceil(e.tileU1 * W));
+    const lidRibbonH = Math.max(e.eCurtainRy, e.eApRy * 2.72);
+    let eyeHasNativeUpper = false;
+    if (isNative && nativeUpper) {
+      for (let probe = -2; probe <= 2 && !eyeHasNativeUpper; probe++) {
+        const probeWx = e.cx + probe * e.eApRx * 0.35;
+        for (let py = 0; py <= 16; py++) {
+          const probeWy = e.cy + (-0.2 + (py / 16) * 1.7) * e.eApRy;
+          const samp = sampleAuxiliarySpriteBilinearAtWorld25D(nativeUpper, probeWx, probeWy);
+          if (samp && samp.alpha >= 0.22) {
+            eyeHasNativeUpper = true;
+            break;
+          }
+        }
+      }
+    }
 
     // 2. Upper Eyelid Skin Curtain + Double-Eyelid Crease + Curved Dark Upper Eyelash (`y = 52..112`, `vLoc = 0.27..0.583`)
     const upY0 = 52;
@@ -8421,17 +8508,19 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
       const arch = Math.cos(signedX * Math.PI * 0.5);
       const softArch = Math.pow(Math.max(0, arch), 0.76);
       const wx = e.cx + signedX * e.eCurtainRx;
-      const canthusShift = signedX * e.tiltY * 0.35;
       const inAp = clamp01((1 - Math.abs(signedX) * (e.eCurtainRx / Math.max(1e-4, e.eApRx))) * 1.15);
       const openBow = Math.pow(inAp, 0.75) * softArch;
-      const yTopW = e.cy + e.eCurtainRy;
-      const yBotW = e.cy + canthusShift + e.eApRy * (0.02 + 0.98 * openBow);
+      const colF = tx * 8;
+      const c0 = Math.min(7, Math.max(0, Math.floor(colF)));
+      const cFrac = colF - c0;
+      const yBotW = e.upperContour[c0]! * (1 - cFrac) + e.upperContour[c0 + 1]! * cFrac;
+      const yTopW = yBotW + lidRibbonH;
       const sideFade = smoothstep(0.0, 0.20, Math.min(tx, 1 - tx));
 
       for (let y = upY0; y <= upY1; y++) {
         const tV = (y - upY0) / (upY1 - upY0); // 0 = top brow anchor, 1 = upper eyelash edge
         const wy = yTopW - tV * (yTopW - yBotW);
-        const topFade = smoothstep(0.0, 0.28, tV);
+        const topFade = smoothstep(0.0, 0.22, tV);
         let alpha = sideFade * topFade;
 
         const faceSkinRgb = sampleInteriorFaceSkinAtWorld25D(faceCleaned, wx, wy, skinBase);
@@ -8449,8 +8538,8 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
           if (lashSample) {
             rgb = mixRgb(rgb, lashSample.rgb, lashSample.alpha);
             alpha = Math.max(alpha, lashSample.alpha * smoothstep(0.0, 0.08, Math.min(tx, 1 - tx)));
-          } else if (tV >= 0.88 && inAp > 0.12) {
-            // Subtle crisp leading-edge seal so closed blink line stays clean even if `upper_lashes` sat slightly higher
+          } else if (!eyeHasNativeUpper && tV >= 0.88 && inAp > 0.12) {
+            // Subtle crisp leading-edge seal only when `upper_lashes` was absent on this eye
             const rimMix = smoothstep(0.88, 0.98, tV) * smoothstep(0.12, 0.30, inAp) * 0.45;
             rgb = mixRgb(rgb, lashRgb, rimMix);
           }
@@ -8495,15 +8584,15 @@ function buildAnatomicalEyeApertureCleanedLayer25D(
       const canthusShift = signedX * e.tiltY * 0.35;
       const inAp = clamp01((1 - Math.abs(signedX) * (e.eCurtainRx / Math.max(1e-4, e.eApRx))) * 1.15);
       const openBow = Math.pow(inAp, 0.78) * softArch;
-      const yTopW = e.cy + canthusShift - e.eApRy * (0.04 + 0.94 * openBow);
-      const yBotW = e.cy - e.eCurtainRy;
+      const yTopW = e.cy + canthusShift - e.eApRy * (0.04 + 0.98 * openBow);
+      const yBotW = e.cy - Math.max(e.eCurtainRy, e.eApRy * 1.85);
       const sideFade = smoothstep(0.0, 0.24, Math.min(tx, 1 - tx));
 
       for (let y = lowY0; y <= lowY1; y++) {
         const tV = (y - lowY0) / (lowY1 - lowY0); // 0 = lower lid rim, 1 = cheek base
         const wy = yTopW - tV * (yTopW - yBotW);
-        const botFade = 1 - smoothstep(0.26, 0.95, tV);
-        const topRimFade = smoothstep(0.0, 0.05, tV);
+        const botFade = 1 - smoothstep(0.62, 0.96, tV);
+        const topRimFade = smoothstep(0.0, 0.04, tV);
         let alpha = sideFade * botFade * topRimFade;
 
         const cheekSkinRgb = sampleInteriorFaceSkinAtWorld25D(faceCleaned, wx, wy, skinBase);
@@ -8671,6 +8760,104 @@ export function packPortraitBundle25D(
     const catchRaw = byId.get('eye_catchlight')!;
     const eyesVisible = sclRaw.rgba.some((v, idx) => idx % 4 === 3 && v > 20);
     if (eyesVisible && rightEyeCenter[0] > leftEyeCenter[0] + 0.04) {
+      const measureNativeContour = (
+        cx: number,
+        cy: number,
+        eApRx: number,
+        eApRy: number,
+        tiltY: number,
+      ): readonly number[] => {
+        const eCurtainRx = Math.min(curtainRx, eApRx * 1.52);
+        const base = computeDefaultUpperLashContourCols25D(cy, eApRx, eApRy, eCurtainRx, tiltY);
+        const natUp = catchRaw.nativeUpperLashes;
+        if (!natUp) return base;
+        const cols = 9;
+        const measured: Array<number | null> = new Array(cols).fill(null);
+        let hitCols = 0;
+        for (let c = 0; c < cols; c++) {
+          const tx = c / (cols - 1);
+          const signedX = (tx - 0.5) * 2;
+          const wxCenter = cx + signedX * eCurtainRx;
+          let sumY = 0;
+          let sumW = 0;
+          for (let dxTap = -2; dxTap <= 2; dxTap++) {
+            const wx = wxCenter + dxTap * eCurtainRx * 0.045;
+            let lowestY: number | null = null;
+            for (let sy = 0; sy <= 36; sy++) {
+              const wy = cy + (-0.42 + (sy / 36) * 2.35) * eApRy;
+              const samp = sampleAuxiliarySpriteBilinearAtWorld25D(natUp, wx, wy);
+              if (samp && samp.alpha >= 0.25) {
+                lowestY = wy;
+                break;
+              }
+            }
+            if (lowestY !== null) {
+              const w = 1 - Math.abs(dxTap) * 0.2;
+              sumY += lowestY * w;
+              sumW += w;
+            }
+          }
+          if (sumW > 0) {
+            measured[c] = sumY / sumW;
+            hitCols++;
+          }
+        }
+        if (hitCols < 3) return base;
+        // Fit smooth 3-term arch `y(s) = b0 + b1*s + b2*wideBow(s)` to measured lower lash edge (`0` local kinks!)
+        let s00 = 0, s01 = 0, s02 = 0, s11 = 0, s12 = 0, s22 = 0;
+        let rhs0 = 0, rhs1 = 0, rhs2 = 0;
+        for (let c = 0; c < cols; c++) {
+          const ym = measured[c];
+          if (ym === null) continue;
+          const tx = c / (cols - 1);
+          const s = (tx - 0.5) * 2;
+          const b = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.45)), 0.86);
+          const w = 1.0 - 0.25 * Math.abs(s);
+          s00 += w; s01 += w * s; s02 += w * b;
+          s11 += w * s * s; s12 += w * s * b; s22 += w * b * b;
+          rhs0 += w * ym; rhs1 += w * s * ym; rhs2 += w * b * ym;
+        }
+        // Solve 3x3 normal equations with mild ridge regularization toward `base`
+        s00 += 0.08; s11 += 0.08; s22 += 0.08;
+        rhs0 += 0.08 * (cy + eApRy * 0.06);
+        rhs1 += 0.08 * (tiltY * 0.35);
+        rhs2 += 0.08 * (eApRy * 0.96);
+        const det =
+          s00 * (s11 * s22 - s12 * s12) -
+          s01 * (s01 * s22 - s12 * s02) +
+          s02 * (s01 * s12 - s11 * s02);
+        if (Math.abs(det) < 1e-9) return base;
+        const b0 =
+          (rhs0 * (s11 * s22 - s12 * s12) -
+            s01 * (rhs1 * s22 - s12 * rhs2) +
+            s02 * (rhs1 * s12 - s11 * rhs2)) /
+          det;
+        const b1 =
+          (s00 * (rhs1 * s22 - s12 * rhs2) -
+            rhs0 * (s01 * s22 - s12 * s02) +
+            s02 * (s01 * rhs2 - rhs1 * s02)) /
+          det;
+        const b2 = Math.max(
+          0,
+          (s00 * (s11 * rhs2 - rhs1 * s12) -
+            s01 * (s01 * rhs2 - rhs1 * s02) +
+            rhs0 * (s01 * s12 - s11 * s02)) /
+            det,
+        );
+        const fitted = new Array<number>(cols);
+        for (let c = 0; c < cols; c++) {
+          const tx = c / (cols - 1);
+          const s = (tx - 0.5) * 2;
+          const bow = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.45)), 0.86);
+          const canthusShift = s * tiltY * 0.35;
+          const inAp = clamp01((1 - Math.abs(s) * (eCurtainRx / Math.max(1e-4, eApRx))) * 1.15);
+          const scleraBow = Math.pow(inAp, 0.75) * Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.5)), 0.76);
+          const minOpenY = cy + canthusShift + eApRy * (0.01 + 0.95 * scleraBow);
+          const yFit = b0 + b1 * s + b2 * bow;
+          fitted[c] = Math.max(minOpenY, Math.min(cy + eApRy * 1.65, yFit));
+        }
+        return fitted;
+      };
       eyeApertureLayout = {
         leftEyeCenter,
         rightEyeCenter,
@@ -8684,6 +8871,20 @@ export function packPortraitBundle25D(
         rightApRy: eyeMeasured.rightApRy,
         leftTiltY: eyeMeasured.leftTiltY,
         rightTiltY: eyeMeasured.rightTiltY,
+        leftUpperContour: measureNativeContour(
+          leftEyeCenter[0],
+          leftEyeCenter[1],
+          eyeMeasured.leftApRx,
+          eyeMeasured.leftApRy,
+          eyeMeasured.leftTiltY,
+        ),
+        rightUpperContour: measureNativeContour(
+          rightEyeCenter[0],
+          rightEyeCenter[1],
+          eyeMeasured.rightApRx,
+          eyeMeasured.rightApRy,
+          eyeMeasured.rightTiltY,
+        ),
       };
       const upgradedEye = buildAnatomicalEyeApertureCleanedLayer25D(
         eyeApertureLayout,

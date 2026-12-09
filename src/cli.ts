@@ -59,7 +59,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.12.1';
+export const CRAFT_CLI_VERSION = '0.12.2';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;

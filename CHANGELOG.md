@@ -2,6 +2,13 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.12.2] - 2026-12-09
+
+### Fixed
+- **Constant-Thickness Parallel-Ribbon Eyelid Parameterization & Smooth Closed-Blink Crescent (`synthesizeEyeApertureMesh25D`, `buildAnatomicalEyeApertureCleanedLayer25D`, `measureEyeScleraAnatomy25D`)**:
+  - Fitted the open upper-eyelid leading contour (`leftUpperContour` / `rightUpperContour`) directly to a regularized 3-term cosine arch over the artist's real `upper_lashes` lower edge across all 9 columns (eliminating the `inAp` corner kink inside anime eyelash wings) and paired it with a parallel upper socket anchor (`yTopOpen = yUpperOpen + lidRibbonH`, `yTopClosed = yClosed + lidRibbonH * 1.03`) so vertical strip thickness stays uniform (`1.03×` across all columns instead of `3.06×` center stretch vs `1.06×` wing stretch), eliminating the mid-lash `ω` wave on `2×`-zoomed closed blinks (`04 BLINK`).
+  - Unioned `measureEyeScleraAnatomy25D` vertical aperture bounds with `iris_left` / `iris_right` and kept the lower eyelid stationary during pure blinks while sweeping the upper eyelid curtain cleanly below the bottom iris rim (`-1.00 * eApRy`).
+
 ## [0.12.1] - 2026-12-09
 
 ### Fixed & Added
