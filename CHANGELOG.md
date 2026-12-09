@@ -2,6 +2,14 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.10.0] - 2026-12-09
+
+### Added
+- **Single-Image 2.5D Layered Portrait Auto-Rig Pipeline & `craft rig-25d` CLI (`@holtjs/craft/portrait25d`, 11th subpath)**:
+  - **17-Layer Dual-Scale Decomposition (`PORTRAIT_LAYERS_25D`, `buildDualScaleDecompositionPrompts25D`, `createMultimodalPortraitDecomposer25D`)**: Two-pass (`Step 1: 9 body layers keeping head intact` + `Step 2: 2× zoomed head close-up 8 facial/bang layers`) multimodal image API decomposition & occluded neck/forehead/sclera/oral-cavity completion client, paired with an isomorphic zero-dependency RFC-2083 PNG RGBA decoder (`decodePngRgbaAsync25D`) and 3 offline procedural cel-shaded character presets (`PORTRAIT_PRESETS_25D`: `'scholar-mage'`, `'island-ranger'`, `'cyber-idol'`, `createProceduralPortraitLayers25D`).
+  - **Pure-TS 2D EDT Alpha Hygiene, Bowyer-Watson Delaunay Meshing & 21-Vertex 5-Vowel (`A/I/U/E/O`) Mouth Morphs (`compute2dEdtSq25D`, `cleanPortraitLayerAlpha25D`, `bowyerWatsonDelaunay25D`, `triangulatePortraitLayer25D`, `synthesizeMouthVowelMorphs25D`)**: Separable `O(W·H)` 2D Euclidean Distance Transform, RGB color dilation across transparent borders (`0` dark bilinear halos), contour-adaptive CCW Delaunay triangulation, and a `7×3 = 21`-vertex lip/oral-cavity morph grid across `A, I, U, E, O`.
+  - **3D Cranial-Ellipsoid + Jaw Projection, Multi-Strand Hair Inertia & 12-Gate Extreme-Pose Verifier (`evaluatePortraitPoseDeform25D`, `stepPortraitPhysics25D`, `resetPortraitRigState25D`, `verifyPortraitBundle25D`, `renderPortraitQaSheet25D`, `runPortraitAutoRigPipeline25D`)**: Smooth cosine cranial dome 3D perspective foreshortening, anti-convergence sclera-clamped binocular gaze, 6-strand damped spring-pendulum hair/ribbon/cape physics with deterministic `reset()` for 60fps video capture, 12 automated geometric & extreme-pose (`yaw ±30°`, `pitch ±20°`, `blink`, `5 vowels`) non-foldover QA gates, pure-CPU barycentric pose rasterizer, and `npx @holtjs/craft rig-25d` CLI subcommand.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added & Changed

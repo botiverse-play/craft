@@ -21,6 +21,16 @@ import {
 import { renderContactSheet } from './inspect.ts';
 import { encodePngRgba } from './pixel.ts';
 import {
+  PORTRAIT_LAYERS_25D,
+  PORTRAIT_PRESETS_25D,
+  PORTRAIT_VOWELS_25D,
+  createMultimodalPortraitDecomposer25D,
+  decodePngRgbaAsync25D,
+  renderPortraitQaSheet25D,
+  runPortraitAutoRigPipeline25D,
+  type PortraitPresetId25D,
+} from './portrait25d.ts';
+import {
   PIXEL_FANTASY_PRESETS,
   RIG_BODY_KEYS,
   bakeDirectionalCharacterSheet,
@@ -29,7 +39,7 @@ import {
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
 
-export const CRAFT_CLI_VERSION = '0.9.0';
+export const CRAFT_CLI_VERSION = '0.10.0';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -99,6 +109,7 @@ Commands:
   bake-hd                         Bake smooth 2:1 isometric 3x3 SSAA HD 3D character, prop or Dual-Grid terrain PNGs
   bake-pixel                      Bake crisp pixel-art directional character sheets, props or Dual-Grid/Blob47 tilesets
   ai3d                            Generate & ground-normalize a rigged stylized chibi villager or quadruped 3D .glb
+  rig-25d                         Auto-rig a single 2D portrait into a 17-layer 2.5D deformable character bundle + 6-pose QA sheet
   inspect-glb <file.glb>          Inspect (and optionally ground-normalize) a binary glTF 2.0 .glb asset
 
 Examples:
@@ -108,6 +119,7 @@ Examples:
   craft bake-pixel --preset keeperBody --dirs 4 --contact-sheet --out-dir ./assets/keeper
   craft bake-pixel --tileset blob47 --base-color "#94a3b8" --style stone_wall --out-dir ./assets/walls
   craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
+  craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
   craft inspect-glb ./raw.glb --normalize --height 1.35 --out ./normalized.glb --json
 `;
 
@@ -197,6 +209,11 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           headwear: ['straw-hat', 'beret', 'leaf-sprout', 'bob-hair', 'cat-ears'],
           providers: ['procedural', 'tripo', 'auto'],
         },
+        portrait25d: {
+          presets: Object.keys(PORTRAIT_PRESETS_25D),
+          layers: PORTRAIT_LAYERS_25D.map((l) => l.id),
+          vowels: [...PORTRAIT_VOWELS_25D],
+        },
       };
       emitOutput(
         io,
@@ -211,6 +228,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
           `  pixel tilesets  : ${data.pixel.tilesets.join(', ')}`,
           `  ai3d presets    : ${data.ai3d.stylePresets.join(', ')}`,
           `  ai3d headwear   : ${data.ai3d.headwear.join(', ')}`,
+          `  portrait25d     : ${data.portrait25d.presets.join(', ')} (17 layers, A/I/U/E/O vowels)`,
         ].join('\n'),
       );
       return 0;
@@ -662,6 +680,94 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         `Generated 3D .glb "${name}" (${presetId}, ${providerUsed}: ${report.triangleCount} tris, ${report.jointNames.length} joints, h=${report.size[1].toFixed(2)}m, minY=${report.boundsMin[1].toFixed(4)}) -> ${outPath}`,
       );
       return 0;
+    }
+
+    if (command === 'rig-25d') {
+      const outDir = strFlag(flags, 'out-dir', strFlag(flags, 'out', ''));
+      if (!outDir) {
+        io.writeStderr('craft rig-25d: missing required --out-dir <directory>\n');
+        return 1;
+      }
+      await io.mkdirp(outDir);
+
+      const rawPreset = strFlag(flags, 'preset', 'scholar-mage');
+      const presetId: PortraitPresetId25D =
+        rawPreset in PORTRAIT_PRESETS_25D ? (rawPreset as PortraitPresetId25D) : 'scholar-mage';
+      const name = strFlag(flags, 'name', 'AstralScholar');
+      const inPath = positionals[0] ?? strFlag(flags, 'in', '');
+      const apiKey = strFlag(flags, 'api-key', '');
+      const endpoint = strFlag(flags, 'endpoint', '');
+      const model = strFlag(flags, 'model', '');
+      const resolutionPx = numFlag(flags, 'size', 384);
+      const wantContact = boolFlag(flags, 'contact-sheet', true);
+
+      let referenceImage: { width: number; height: number; rgba: Uint8ClampedArray } | undefined;
+      if (inPath) {
+        const refBytes = await io.readFile(inPath);
+        referenceImage = await decodePngRgbaAsync25D(refBytes);
+      }
+
+      const decomposer = apiKey
+        ? createMultimodalPortraitDecomposer25D({
+            apiKey,
+            ...(endpoint ? { endpoint } : {}),
+            ...(model ? { model } : {}),
+          })
+        : null;
+
+      const result = await runPortraitAutoRigPipeline25D({
+        name,
+        preset: presetId,
+        resolutionPx,
+        referenceImage,
+        decomposer,
+        skinColor: strFlag(flags, 'skin', '') || undefined,
+        hairColor: strFlag(flags, 'hair', '') || undefined,
+        eyeColor: strFlag(flags, 'eye', '') || undefined,
+        outfitColor: strFlag(flags, 'outfit', '') || undefined,
+        accentColor: strFlag(flags, 'accent', '') || undefined,
+        cloakColor: strFlag(flags, 'cloak', '') || undefined,
+      });
+
+      const atlasPath = io.joinPath(outDir, 'atlas.png');
+      const jsonPath = io.joinPath(outDir, 'portrait25d.json');
+      await io.writeFile(atlasPath, result.atlasPng);
+      await io.writeFile(jsonPath, encodeUtf8Bytes(JSON.stringify(result.metadataJson, null, 2) + '\n'));
+
+      let qaSheetPath: string | null = null;
+      if (wantContact) {
+        const qa = renderPortraitQaSheet25D(result.bundle, 200);
+        qaSheetPath = io.joinPath(outDir, 'contact-sheet.png');
+        await io.writeFile(qaSheetPath, qa.png);
+      }
+
+      const totalTriangles = result.bundle.layers.reduce((acc, l) => acc + l.indices.length / 3, 0);
+      const totalVertices = result.bundle.layers.reduce((acc, l) => acc + l.vertexCount, 0);
+      const payload = {
+        ok: result.verification.passed,
+        command: 'rig-25d',
+        name,
+        preset: presetId,
+        source: result.source,
+        atlasPath,
+        jsonPath,
+        ...(qaSheetPath ? { contactSheetPath: qaSheetPath } : {}),
+        atlasWidth: result.bundle.atlasWidth,
+        atlasHeight: result.bundle.atlasHeight,
+        layerCount: result.bundle.layers.length,
+        vertexCount: totalVertices,
+        triangleCount: totalTriangles,
+        qaPassed: result.verification.passed,
+        qaGatesPassed: result.verification.passedCount,
+        qaGatesTotal: result.verification.totalGates,
+      };
+      emitOutput(
+        io,
+        asJson,
+        payload,
+        `Auto-rigged 2.5D portrait "${name}" (${presetId}, ${result.source}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
+      );
+      return result.verification.passed ? 0 : 1;
     }
 
     if (command === 'inspect-glb') {
