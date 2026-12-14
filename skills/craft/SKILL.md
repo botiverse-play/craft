@@ -28,12 +28,14 @@ npx @holtjs/craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" -
 npx @holtjs/craft rig-25d --in ./portrait.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./assets/hero25d --json
 npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
 npx @holtjs/craft inspect-glb ./assets/clover.glb --json
+npx @holtjs/craft wash ./walk-sheet.png --layout 2x4 --out-dir ./assets/courier-walk --json
 ```
 
 | Subpath | Responsibility | Zero Forced Deps? |
 |---|---|---|
 | `@holtjs/craft` | Full barrel (`Craft` namespace + all subpaths) | Yes |
-| `@holtjs/craft/cli` | `craft` CLI engine (`runCraftCli`, `parseCraftCliArgs`, `createInMemoryCraftCliIo`) powering `npx @holtjs/craft` (`presets`, `bake-hd`, `bake-pixel`, `ai3d`, `rig-25d`, `inspect-glb`) | Yes |
+| `@holtjs/craft/cli` | `craft` CLI engine (`runCraftCli`, `parseCraftCliArgs`, `createInMemoryCraftCliIo`) powering `npx @holtjs/craft` (`presets`, `bake-hd`, `bake-pixel`, `ai3d`, `rig-25d`, `wash`, `inspect-glb`) | Yes |
+| `@holtjs/craft/wash` | AI-drawn blocky "pixel art" picture -> clean true-pixel frames: measured block size, key-colour removal, one ground line (`washPixelSheet`, `measureBlockGrid`, `renderPoseCard`, `renderWashPreview`, `encodeApngRgba`) | Yes |
 | `@holtjs/craft/portrait25d` | Single-image 17..19-layer native-alpha `RGBA PNG` (`POST /v1beta/interactions`, `2K` body + `1K` zoomed face, `0.0px` registration offset, `ears` & `nose` 3D parallax) 2.5D Live2D auto-rig pipeline, real-artist `upper_lashes`/`lower_lashes`/`mouth` preservation, 49-vertex 2-submesh `A/I/U/E/O` + `smile` mouth rig, 80-vertex Painter's-Aperture wink/blink (`blinkLeft`, `blinkRight`, `smile`) eye rig, crown-locked 3D skull/jaw projection, hair inertia & 13-gate extreme-pose + reference-IoU QA verifier (`runPortraitAutoRigPipeline25D`, `verifyPortraitBundle25D`, `renderPortraitQaSheet25D`) | Yes |
 | `@holtjs/craft/ai3d` | Reference photo / prompt -> `'cozy-island-chibi'` & quadruped auto-rigged `.glb` (`prepareReferenceImageFor3D`, `createTripo3DClient`, `runStylizedCharacterPipeline3D`, `normalizeGlbBytes3D`, `createCozyChibiVillagerGlb`, `createStylizedQuadrupedGlb`, `parseChibiCharacterDesignSpec3D`) | Yes |
 | `@holtjs/craft/three` | Three.js `45°/30°` 2:1 isometric mesh/rig/GLB baker, `createThreeKit`, `createThreeCharKit`, tight alpha trim, GPU normal & emissive atlases (`three` optional peer) | Yes |
@@ -123,6 +125,27 @@ npx @holtjs/craft rig-25d \
 npx @holtjs/craft rig-25d --preset scholar-mage --name Lyra --out-dir ./assets/lyra25d
 ```
 
-## 5. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)
+## 5. Wash an AI-Drawn "Pixel Art" Picture into True-Pixel Frames (`craft wash` & `@holtjs/craft/wash`)
+
+Image models do not draw real pixel art: they draw big soft blocks (10 to 16 screen pixels each, not always a whole number, not always the same in x and y) on a flat backdrop, with a fringe of half-mixed colour at the outline and every pose at a slightly different height. `wash` turns such a picture into frames a game can use.
+
+```bash
+npx @holtjs/craft wash --help
+npx @holtjs/craft wash ./walk-sheet.png --layout 2x4 --out-dir ./assets/courier-walk --json
+# writes strip.png (1x frames), preview.png (4x on green), anim.png (looping APNG), report.json
+```
+
+```ts
+import { washPixelSheet } from '@holtjs/craft/wash';
+const { frames, sheet, report } = washPixelSheet(rgba, width, height, { layout: [2, 4] });
+```
+
+What it does, in order: (1) takes the dominant border colour as the key (magenta `#FF00FF` is the usual one; pass `key` to override, `'none'` to keep everything); (2) measures the block size and phase from where colour edges fall, never from the picture size (pass `block` or `grid` only when you know them); (3) finds the characters (parts closer than `mergeGap` blocks are one character) and orders them row by row, left to right (`layout: [rows, columns]` assigns by cell instead); (4) fits a block lattice per character that may bend a little, and takes the median colour of the middle of each block; (5) drops key-tinted fringe and specks, recolours key-tinted outline pixels; (6) places every frame in one cell with the lowest opaque row on `report.groundY` and the head/torso mass on `report.anchorX`.
+
+**Check the report before shipping**: `report.blockSource` should be `'measured'` (`'unit'` means no blocks were found and the picture was taken as 1:1), `report.latticeFit` should be above about `0.7`, `report.warnings` should be empty, and the frame count should be what you asked the model for. Then look at `preview.png`. Use `ground: 'row'` for jumps (keeps height above each row's lowest frame), `anchorX: 'box'` for things without a body, `keyHueTolerance: 40` when pink fringe survives on a magenta key, `despill: false` when the character itself is magenta or purple at the outline.
+
+**Pose references**: `renderPoseCard(frames, { layout: [2, 4] })` turns true-pixel poses into a big blocky card on magenta to send to the image model with your character sheet ("same character, exactly these poses"). Grey CC0 mannequins for walk / run / idle in 8 and 4 directions and 14 everyday actions are in the repository under `assets/mannequins/` (not in the npm package; see its README). Do not pick a key colour that the character wears.
+
+## 6. Visually Inspect Every Atlas (`@holtjs/craft/inspect`)
 
 **Golden Rule for AI Agents**: Always render a `renderContactSheet()` or `renderPortraitQaSheet25D()` PNG (`scale: 1` for `/three`, `/hd3d` & `/portrait25d`, `scale: 3` or `4` for `/rig3d` pixel art) and inspect `ax/ay`, `anchors.hand`, normals, emissive masks, and 13/13 2.5D QA gates before shipping!

@@ -111,6 +111,7 @@ export * from './atlas.ts';
 export * from './inspect.ts';
 export * from './ai3d.ts';
 export * from './portrait25d.ts';
+export * from './wash.ts';
 export * from './cli.ts';
 
 import * as Hd3dNs from './hd3d.ts';
@@ -122,6 +123,7 @@ import * as AtlasNs from './atlas.ts';
 import * as InspectNs from './inspect.ts';
 import * as Ai3dNs from './ai3d.ts';
 import * as Portrait25dNs from './portrait25d.ts';
+import * as WashNs from './wash.ts';
 import * as CliNs from './cli.ts';
 
 export const Craft = {
@@ -134,6 +136,7 @@ export const Craft = {
   ...InspectNs,
   ...Ai3dNs,
   ...Portrait25dNs,
+  ...WashNs,
   ...CliNs,
 };
 

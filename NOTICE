@@ -8,3 +8,9 @@ Design & algorithmic acknowledgments:
   technique popularized by Oskar Stålberg.
 - 3D-to-2D analytical raycast pixel rasterization and 2D connected-patch crescent shading in
   `src/rig3d*.ts` were developed by Botiverse, Inc. for procedural 3D-to-2D sprite baking.
+
+Third-party data (git repository only, not part of the published npm package):
+- `assets/mannequins/` holds grey pose-mannequin sprite sheets copied unchanged from
+  https://github.com/cayden970207/nb3-pixel-character-craft (commit 8cacaba), which its authors dedicated to the
+  public domain under CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). No code from that
+  repository is included; `src/wash.ts` is an independent implementation.

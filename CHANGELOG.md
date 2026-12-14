@@ -2,6 +2,19 @@
 
 All notable changes to `@holtjs/craft` are documented in this file.
 
+## [0.13.0] - 2026-12-14
+
+### Added
+- **`@holtjs/craft/wash` — wash an AI-drawn blocky "pixel art" picture into clean true-pixel sprite frames (`washPixelSheet`, CLI `craft wash`)**:
+  - Measures the block size and phase from where colour edges fall (comb response over the edge profile, refined to sub-pixel, x and y separately) instead of dividing the picture size by an assumed count, so resized, cropped or non-square-scaled pictures restore correctly. A caller may still pass `block` or `grid`. Pictures that are already 1:1 are detected (`blockSource: 'unit'`).
+  - Fits one block lattice per character that may bend a little to follow the real edges (image models draw uneven blocks), then takes the median colour of the middle of each block (robust to blur, JPEG and noise).
+  - Removes the key-colour backdrop (default: dominant border colour) including tints and shades of it at the outline, recolours key-tinted outline pixels and spill sealed inside a sprite, and drops detached specks.
+  - Finds the characters, orders them row by row, and places every frame in one cell on one ground line, centred on the head/torso mass (`anchorX: 'body'`); `ground: 'row'` keeps vertical motion.
+  - Returns frames, a packed strip/sheet and a report (`block`, `latticeFit`, `unevenness`, pixels removed, per-frame box and shift, plain-language `warnings`).
+  - Helpers: `measureBlockGrid`, `renderPoseCard` (true-pixel poses -> big reference card for an image model), `sliceSheetFrames`, `packWashFrames`, `renderWashPreview`, `encodeApngRgba` (looping animated PNG), `countKeyTintedPixels`.
+  - Tests: a known 8-frame sheet baked by `rig3d`, blown up to 10 px blocks, then shifted, scaled by 0.95 / 0.98 / 1.03 / 1.07 / 1.06x0.94, blurred, noised and JPEG-compressed comes back with 0 wrong pixels (exact colours for shift, scale and blur 1; within 24/255 per channel under blur 2 + JPEG + noise).
+- **CC0 mannequin pose library (`assets/mannequins/`, git repository only — not in the npm package)**: 24 grey mannequin sheets (4 body sizes x 8-direction / 4-direction x idle / walk / run) and 14 everyday action sheets copied unchanged from `cayden970207/nb3-pixel-character-craft` (art CC0 1.0), with a rewritten `catalog.json`. Credited in `NOTICE`.
+
 ## [0.12.2] - 2026-12-09
 
 ### Fixed

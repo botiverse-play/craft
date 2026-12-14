@@ -31,7 +31,7 @@ function meshBoundsY(pos: Float32Array): { minY: number; maxY: number; spanY: nu
 }
 
 test('v0.12.1 orthographic face-centered Live2D deformer: 0px diagonal eye shear on horizontal yaw & zero long-face jaw/pitch stretch', () => {
-  assert.equal(CRAFT_CLI_VERSION, '0.12.2');
+  assert.equal(CRAFT_CLI_VERSION, '0.13.0');
   assert.equal(PORTRAIT_DEFORM_TUNE_KEYS_25D.length, 12);
 
   // Build a realistic 8-head half-body proportioned portrait (small head at top-third of canvas, `faceRy ~ 0.13`)
