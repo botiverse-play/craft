@@ -1,0 +1,251 @@
+{
+ "source": "https://github.com/cayden970207/nb3-pixel-character-craft",
+ "sourceCommit": "8cacabad295844f3895642c331fbdcb8c5fbe552",
+ "license": "CC0-1.0",
+ "note": "Grey pose mannequins; the two sides of the body are drawn in different greys so left and right limbs can be told apart. Walk/run/idle sheets: one row per direction (in the order of perspectives[..].directions), 8 frames per row, square cells of bodies[..].cell pixels, feet at row bodies[..].footY. Action sheets: 64 px cells, 4 frames per row, one row per facing (2 or 4 rows; front-facing rows first, then back-facing; the upstream catalog does not name them).",
+ "perspectives": {
+  "iso8": {
+   "label": "等距 8 向 (Isometric 2:1)",
+   "directions": [
+    "S",
+    "SE",
+    "E",
+    "NE",
+    "N",
+    "NW",
+    "W",
+    "SW"
+   ]
+  },
+  "topdown4": {
+   "label": "俯视 4 向 (Top-Down RPG)",
+   "directions": [
+    "S",
+    "E",
+    "N",
+    "W"
+   ]
+  }
+ },
+ "clips": [
+  "idle",
+  "walk",
+  "run"
+ ],
+ "framesPerClip": 8,
+ "bodies": {
+  "chibi_32": {
+   "name": "Chibi Cute (32×32)",
+   "label": "超萌 Q 版大头",
+   "cell": 32,
+   "footY": 27,
+   "spriteHeight": "22–24px",
+   "headRatio": "~1.8 头身",
+   "sheets": {
+    "iso8": {
+     "idle": "chibi_32/iso8/idle.png",
+     "walk": "chibi_32/iso8/walk.png",
+     "run": "chibi_32/iso8/run.png"
+    },
+    "topdown4": {
+     "idle": "chibi_32/topdown4/idle.png",
+     "walk": "chibi_32/topdown4/walk.png",
+     "run": "chibi_32/topdown4/run.png"
+    }
+   }
+  },
+  "cozy_48": {
+   "name": "Cozy Indie RPG (48×48)",
+   "label": "暖系生活 RPG",
+   "cell": 48,
+   "footY": 40,
+   "spriteHeight": "33–35px",
+   "headRatio": "~2.2 头身",
+   "sheets": {
+    "iso8": {
+     "idle": "cozy_48/iso8/idle.png",
+     "walk": "cozy_48/iso8/walk.png",
+     "run": "cozy_48/iso8/run.png"
+    },
+    "topdown4": {
+     "idle": "cozy_48/topdown4/idle.png",
+     "walk": "cozy_48/topdown4/walk.png",
+     "run": "cozy_48/topdown4/run.png"
+    }
+   }
+  },
+  "studio_64": {
+   "name": "Studio Iso/RPG (64×64)",
+   "label": "精致等距学院/仙侠（全能主推）",
+   "cell": 64,
+   "footY": 58,
+   "spriteHeight": "56–59px",
+   "headRatio": "~2.7 头身",
+   "sheets": {
+    "iso8": {
+     "idle": "studio_64/iso8/idle.png",
+     "walk": "studio_64/iso8/walk.png",
+     "run": "studio_64/iso8/run.png"
+    },
+    "topdown4": {
+     "idle": "studio_64/topdown4/idle.png",
+     "walk": "studio_64/topdown4/walk.png",
+     "run": "studio_64/topdown4/run.png"
+    }
+   }
+  },
+  "heroic_128": {
+   "name": "Tall Heroic HD (128×128)",
+   "label": "修长高精动作/战棋像素",
+   "cell": 128,
+   "footY": 110,
+   "spriteHeight": "84–88px",
+   "headRatio": "~3.7 头身",
+   "sheets": {
+    "iso8": {
+     "idle": "heroic_128/iso8/idle.png",
+     "walk": "heroic_128/iso8/walk.png",
+     "run": "heroic_128/iso8/run.png"
+    },
+    "topdown4": {
+     "idle": "heroic_128/topdown4/idle.png",
+     "walk": "heroic_128/topdown4/walk.png",
+     "run": "heroic_128/topdown4/run.png"
+    }
+   }
+  }
+ },
+ "actions": {
+  "cell": 64,
+  "frames": 4,
+  "body": "studio_64",
+  "list": [
+   {
+    "id": "uni_sleep_bed",
+    "name": "Sleep in Bed (Breathing)",
+    "label": "🛏️ 卧床睡觉呼吸",
+    "category": "sit",
+    "posture": "lie",
+    "directions": 2,
+    "sheet": "actions/uni_sleep_bed_skeleton.png"
+   },
+   {
+    "id": "uni_nap_desk",
+    "name": "Nap on Desk",
+    "label": "💤 趴桌打盹小憩",
+    "category": "sit",
+    "posture": "sit",
+    "directions": 4,
+    "sheet": "actions/uni_nap_desk_skeleton.png"
+   },
+   {
+    "id": "uni_chat",
+    "name": "Casual Conversation",
+    "label": "💬 面对面自然聊天",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 4,
+    "sheet": "actions/uni_chat_skeleton.png"
+   },
+   {
+    "id": "uni_argue",
+    "name": "Heated Argument",
+    "label": "💢 争执吵架理论",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 4,
+    "sheet": "actions/uni_argue_skeleton.png"
+   },
+   {
+    "id": "uni_happy",
+    "name": "Happy Cheer / Jump",
+    "label": "🎉 开心欢呼雀跃",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_happy_skeleton.png"
+   },
+   {
+    "id": "uni_toast_tea",
+    "name": "Seated Tea Toast",
+    "label": "🍵 坐桌碰茶敬茶",
+    "category": "sit",
+    "posture": "sit",
+    "directions": 4,
+    "sheet": "actions/uni_toast_tea_skeleton.png"
+   },
+   {
+    "id": "uni_eat_bowl",
+    "name": "Seated Eating Bowl",
+    "label": "🍚 坐桌端碗吃饭",
+    "category": "sit",
+    "posture": "sit",
+    "directions": 4,
+    "sheet": "actions/uni_eat_bowl_skeleton.png"
+   },
+   {
+    "id": "uni_snack",
+    "name": "Standing Snack",
+    "label": "🍡 站立边逛边吃",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_snack_skeleton.png"
+   },
+   {
+    "id": "uni_surprised",
+    "name": "Surprised Startle",
+    "label": "❗ 吃惊吓一跳",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_surprised_skeleton.png"
+   },
+   {
+    "id": "uni_sad_sigh",
+    "name": "Sad Sigh",
+    "label": "😔 委屈叹气沮丧",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_sad_sigh_skeleton.png"
+   },
+   {
+    "id": "uni_bow_greet",
+    "name": "Respectful Bow / Salute",
+    "label": "🙏 江湖抱拳作揖",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_bow_greet_skeleton.png"
+   },
+   {
+    "id": "uni_wave_beckon",
+    "name": "Wave & Beckon",
+    "label": "👋 挥手招呼招客",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_wave_beckon_skeleton.png"
+   },
+   {
+    "id": "uni_stretch_yawn",
+    "name": "Stretch & Yawn",
+    "label": "🥱 伸懒腰打哈欠",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 2,
+    "sheet": "actions/uni_stretch_yawn_skeleton.png"
+   },
+   {
+    "id": "uni_clap_cheer",
+    "name": "Clap & Applaud",
+    "label": "👏 鼓掌喝彩围观",
+    "category": "idle",
+    "posture": "stand",
+    "directions": 4,
+    "sheet": "actions/uni_clap_cheer_skeleton.png"
+   }
+  ]
+ }
+}

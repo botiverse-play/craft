@@ -58,8 +58,9 @@ import {
   type RigBodyKey,
 } from './rig3d.ts';
 import { bakePixelBlob47Sheet, bakePixelDualGridSheet, type TerrainTextureStyle } from './tilemap.ts';
+import { encodeApngRgba, renderWashPreview, washPixelSheet, type WashOptions } from './wash.ts';
 
-export const CRAFT_CLI_VERSION = '0.12.2';
+export const CRAFT_CLI_VERSION = '0.13.0';
 
 export interface CraftCliIo {
   writeStdout(text: string): void;
@@ -142,6 +143,7 @@ Commands:
   bake-pixel                      Bake crisp pixel-art directional character sheets, props or Dual-Grid/Blob47 tilesets
   ai3d                            Generate & ground-normalize a rigged stylized chibi villager or quadruped 3D .glb
   rig-25d                         Auto-rig a single 2D portrait into a 17-layer 2.5D deformable character bundle + 6-pose QA sheet
+  wash <picture.png|jpg>          Wash an AI-drawn blocky "pixel art" picture into clean true-pixel frames on one ground line
   inspect-glb <file.glb>          Inspect (and optionally ground-normalize) a binary glTF 2.0 .glb asset
 
 Examples:
@@ -153,10 +155,59 @@ Examples:
   craft ai3d --name Clover --headwear leaf-sprout --outfit "#6ab089" --out ./assets/clover.glb
   craft rig-25d --in ./portrait.png --api-key "<token>" --model gemini-nano-banana-3 --out-dir ./assets/hero25d
   craft rig-25d --preset scholar-mage --name Lyra --contact-sheet --out-dir ./assets/lyra25d
+  craft wash ./walk-sheet.png --layout 2x4 --out-dir ./assets/courier-walk
   craft inspect-glb ./raw.glb --normalize --height 1.35 --out ./normalized.glb --json
 
 Run "craft <command> --help" (e.g. "craft rig-25d --help") for command-specific flags.
 `;
+
+const WASH_HELP_TEXT = `craft wash (@holtjs/craft v${CRAFT_CLI_VERSION})
+Wash a picture that an image model drew as big blocky "pixel art" (any size, PNG or JPEG) into clean
+true-pixel sprite frames: the block size is measured from the picture, each block becomes one pixel,
+the key-colour background (and its fringe and specks) is removed, and every frame is placed in one
+cell size on one ground line, centred on the body.
+
+Usage:
+  craft wash <picture.png|jpg> --out-dir <dir> [options]
+
+Writes: strip.png (1x frames, transparent), preview.png and anim.png (zoomed strip and looping APNG on a flat
+        backdrop, for looking at), report.json
+
+Options:
+  --in <path>              Input picture (also accepted as first positional arg)
+  --out-dir <dir>          Required output directory
+  --layout <RxC>           Known sheet layout, rows x columns (e.g. 2x4); default: find sprites freely
+  --block <n|x,y>          Known block size in source pixels; default: measured from colour edges
+  --grid <CxR>             Known block count across the whole picture (columns x rows)
+  --key <auto|none|#HEX>   Background key colour (default: auto = dominant border colour)
+  --key-tolerance <n>      RGB distance that still counts as the key colour (default: 72)
+  --no-despill             Keep key-tinted pixels enclosed inside a sprite
+  --speck <n>              Remove detached parts of at most n pixels (default: 2; 0 keeps them)
+  --merge-gap <n>          Parts closer than n blocks are one character (default: 3)
+  --cell <n|WxH>           Output cell size in true pixels (default: fits the largest frame)
+  --padding <n>            Margin around the largest frame when the cell is fitted (default: 1)
+  --ground <frame|row>     frame (default): all frames on one ground line; row: keep vertical motion per sheet row
+  --anchor <body|box>      Horizontal centring: body mass (default) or bounding box
+  --columns <n>            Frames per row in strip.png (default: all in one row)
+  --frames                 Also write frames/00.png, frames/01.png, ...
+  --preview-scale <n>      Zoom of preview.png and anim.png (default: 4)
+  --preview-bg <#HEX>      Backdrop of preview.png and anim.png (default: #5c8a4e)
+  --fps <n>                Speed of anim.png (default: 8)
+  --json                   Print machine-readable JSON summary (or { ok: false, error } on failure) to stdout
+
+Examples:
+  npx @holtjs/craft wash ./walk-sheet.png --layout 2x4 --out-dir ./out/courier-walk --json
+  npx @holtjs/craft wash ./character.png --cell 64 --out-dir ./out/courier
+`;
+
+function parsePairFlag(raw: string, name: string): [number, number] {
+  const parts = raw.split(/[x,]/i).map((p) => Number(p.trim()));
+  if (parts.length === 1 && Number.isFinite(parts[0]!) && parts[0]! > 0) return [parts[0]!, parts[0]!];
+  if (parts.length !== 2 || !parts.every((n) => Number.isFinite(n) && n > 0)) {
+    throw new Error(`--${name} expects a positive number or pair like 2x4, got "${raw}"`);
+  }
+  return [parts[0]!, parts[1]!];
+}
 
 const RIG_25D_HELP_TEXT = `craft rig-25d (@holtjs/craft v${CRAFT_CLI_VERSION})
 Auto-rig a single 2D character portrait (PNG or JPEG) into a 17..19-layer native-alpha RGBA
@@ -303,7 +354,7 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
 
   if (!command || command === 'help' || boolFlag(flags, 'help')) {
     const helpTopic = command === 'help' ? (positionals[0] ?? '') : command;
-    io.writeStdout(helpTopic === 'rig-25d' ? RIG_25D_HELP_TEXT : HELP_TEXT);
+    io.writeStdout(helpTopic === 'rig-25d' ? RIG_25D_HELP_TEXT : helpTopic === 'wash' ? WASH_HELP_TEXT : HELP_TEXT);
     return 0;
   }
 
@@ -1439,6 +1490,79 @@ export async function runCraftCli(argv: readonly string[], io: CraftCliIo): Prom
         `Auto-rigged 2.5D portrait "${name}" (${result.source}${apiKey && !offline ? `/${model}` : `/${presetForMeta}`}: ${result.bundle.layers.length} layers, ${totalVertices} verts, ${totalTriangles} tris, atlas=${result.bundle.atlasWidth}x${result.bundle.atlasHeight}, QA=${result.verification.passedCount}/${result.verification.totalGates}) -> ${outDir}`,
       );
       return result.verification.passed ? 0 : 1;
+    }
+
+    if (command === 'wash') {
+      const inPath = positionals[0] ?? strFlag(flags, 'in', '');
+      const outDir = strFlag(flags, 'out-dir', '');
+      if (!inPath) return emitError(io, asJson, command, 'craft wash: missing input picture (craft wash <picture.png> --out-dir <dir>)');
+      if (!outDir) return emitError(io, asJson, command, 'craft wash: missing --out-dir <dir>');
+      const image = await decodeImageRgbaAsync25D(await io.readFile(inPath));
+      const keyFlag = strFlag(flags, 'key', 'auto');
+      const groundFlag = strFlag(flags, 'ground', 'frame');
+      const anchorFlag = strFlag(flags, 'anchor', 'body');
+      if (groundFlag !== 'frame' && groundFlag !== 'row') throw new Error(`--ground expects frame or row, got "${groundFlag}"`);
+      if (anchorFlag !== 'body' && anchorFlag !== 'box') throw new Error(`--anchor expects body or box, got "${anchorFlag}"`);
+      const washOpts: WashOptions = {
+        key: keyFlag,
+        ground: groundFlag,
+        anchorX: anchorFlag,
+        despill: boolFlag(flags, 'despill', true),
+        ...(typeof flags.layout === 'string' ? { layout: parsePairFlag(flags.layout, 'layout') } : {}),
+        ...(typeof flags.block === 'string' ? { block: parsePairFlag(flags.block, 'block') } : {}),
+        ...(typeof flags.grid === 'string' ? { grid: parsePairFlag(flags.grid, 'grid') } : {}),
+        ...(typeof flags.cell === 'string' ? { cell: parsePairFlag(flags.cell, 'cell') } : {}),
+        ...(typeof flags['key-tolerance'] === 'string' ? { keyTolerance: numFlag(flags, 'key-tolerance', 72) } : {}),
+        ...(typeof flags.speck === 'string' ? { speckSize: numFlag(flags, 'speck', 2) } : {}),
+        ...(typeof flags['merge-gap'] === 'string' ? { mergeGap: numFlag(flags, 'merge-gap', 3) } : {}),
+        ...(typeof flags.padding === 'string' ? { padding: numFlag(flags, 'padding', 1) } : {}),
+        ...(typeof flags.columns === 'string' ? { sheetColumns: numFlag(flags, 'columns', 0) } : {}),
+      };
+      const washed = washPixelSheet(image.rgba, image.width, image.height, washOpts);
+      await io.mkdirp(outDir);
+      const stripPath = io.joinPath(outDir, 'strip.png');
+      const previewPath = io.joinPath(outDir, 'preview.png');
+      const animPath = io.joinPath(outDir, 'anim.png');
+      const reportPath = io.joinPath(outDir, 'report.json');
+      await io.writeFile(stripPath, encodePngRgba(washed.sheet.width, washed.sheet.height, washed.sheet.rgba));
+      const preview = renderWashPreview(washed.sheet, {
+        scale: numFlag(flags, 'preview-scale', 4),
+        background: strFlag(flags, 'preview-bg', '#5c8a4e'),
+      });
+      await io.writeFile(previewPath, encodePngRgba(preview.width, preview.height, preview.rgba));
+      const fps = Math.max(1, numFlag(flags, 'fps', 8));
+      const animFrames = washed.frames.map((f) =>
+        renderWashPreview(f, { scale: numFlag(flags, 'preview-scale', 4), background: strFlag(flags, 'preview-bg', '#5c8a4e') }),
+      );
+      await io.writeFile(animPath, encodeApngRgba(animFrames, { delayMs: 1000 / fps }));
+      await io.writeFile(reportPath, encodeUtf8Bytes(JSON.stringify(washed.report, null, 2) + '\n'));
+      if (boolFlag(flags, 'frames', false)) {
+        const framesDir = io.joinPath(outDir, 'frames');
+        await io.mkdirp(framesDir);
+        for (let i = 0; i < washed.frames.length; i++) {
+          const f = washed.frames[i]!;
+          await io.writeFile(io.joinPath(framesDir, `${String(i).padStart(2, '0')}.png`), encodePngRgba(f.width, f.height, f.rgba));
+        }
+      }
+      const rep = washed.report;
+      emitOutput(
+        io,
+        asJson,
+        {
+          ok: true,
+          command: 'wash',
+          inputPath: inPath,
+          frames: washed.frames.length,
+          stripPath,
+          previewPath,
+          animPath,
+          reportPath,
+          report: rep,
+        },
+        `Washed ${inPath} (${image.width}x${image.height}) -> ${washed.frames.length} frame(s) of ${rep.cell[0]}x${rep.cell[1]} in ${outDir}: block ${rep.block[0].toFixed(2)}x${rep.block[1].toFixed(2)} px (${rep.blockSource}), ground row ${rep.groundY}, removed ${rep.fringePixelsRemoved} fringe + ${rep.speckPixelsRemoved} speck pixels, recoloured ${rep.spillPixelsRecoloured}, key-tinted left ${rep.keyTintedPixelsLeft}` +
+          (rep.warnings.length > 0 ? `\nWarnings:\n- ${rep.warnings.join('\n- ')}` : ''),
+      );
+      return 0;
     }
 
     if (command === 'inspect-glb') {
